@@ -162,6 +162,11 @@ test("a card that can't be played is named, with why", () => {
       card(8, "Two Levels", token),
       makes(ask("id+1", SEED) + ask("id+1", SEED.replace(",1,", ",2,"))),
     ],
+    // Without its script it could never be placed as a Scale.
+    [
+      card(9, "Plain Scale", { types: ["pendulum", "normal"], effect: false }),
+      null,
+    ],
   ]);
   assert.deepEqual(
     made.cant.map(({ code, why }) => [code, why]),
@@ -172,6 +177,7 @@ test("a card that can't be played is named, with why", () => {
       [6, "token"],
       [7, "token"],
       [8, "token"],
+      [9, "no-script"],
     ],
   );
   assert.equal(cardOf(1).cant, "no-script");

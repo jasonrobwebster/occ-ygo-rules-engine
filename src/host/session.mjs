@@ -76,8 +76,10 @@ function openLine({ setup, book, duel, createReader, passcodeOf }) {
     line.board = taken.board;
     if (resolving) acting = cardOf(line.board.chain.at(-1)?.id);
     line.asked = duel.ended ? over(winner) : line.ask(duel.prompt);
-    const absent = [...(duel.absent ?? []), ...book.unread()];
+    // A script that had an error did only a part of what it says, or nothing.
+    const absent = [...(duel.absent ?? []), ...book.unread(), ...duel.failed];
     duel.absent = [];
+    duel.failed.clear();
     return {
       by,
       events: [

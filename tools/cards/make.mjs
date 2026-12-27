@@ -12,8 +12,8 @@ export const PARTS = 256;
 export const hashOf = (bytes) =>
   createHash("sha256").update(bytes).digest("hex");
 
-/** A card needs a script when it has an effect, or a way of its own to be summoned. */
-const OWN_WAY = ["fusion", "synchro", "xyz", "link", "ritual"];
+/** A card needs a script when it has an effect, or a way of its own to be summoned or placed. */
+const OWN_WAY = ["fusion", "synchro", "xyz", "link", "ritual", "pendulum"];
 const needsScript = (card) =>
   card.effect || card.types.some((type) => OWN_WAY.includes(type));
 

@@ -4,7 +4,7 @@ This program as a whole is under the GNU Affero General Public License, version 
 
 Copyright (C) 2026 the authors of this program.
 
-It is made of the parts below, which other people wrote. None of them is in this folder: `npm run fetch` gets the engine and the scripts as [`pins.json`](pins.json) says, and the build puts them, unchanged, in what is served.
+It is made of the parts below, which other people wrote. `npm run fetch` gets the engine and the scripts as [`pins.json`](pins.json) says, and the build puts them, unchanged, in what is served. In this folder, `release/` has the `.wasm` file and the wrapper within the worker file, and `test/served/` has the shared scripts.
 
 | Part                                       | What it does here                                                                      | Licence           | Version                            | Source                                                                                      |
 | ------------------------------------------ | -------------------------------------------------------------------------------------- | ----------------- | ---------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -21,6 +21,7 @@ The npm package ocgcore-wasm is labelled MIT, and that is true of the wrapper. T
 
 - The npm record of ocgcore-wasm 0.1.7 names the commit of its repository given above. That repository has EDOPro's core at the commit above as its `cpp/ygo`, which has Lua at the commit above as its `lua/src`. The build script is `scripts/build.sh`. We haven't built the engine again ourselves to compare.
 - `npm run fetch -- --sources` fetches all three at those commits, checked against their hashes, into `dist/fetched/sources/`.
+- In an archive of this folder that came with a page, `SOURCES.txt` says where copies of them are.
 - **When this program is published or served, copies of these three sources and of the card scripts should go beside it.** They are in other people's repositories, and a link is of no use if one of those goes away.
 
 ## Copyright and permission notices

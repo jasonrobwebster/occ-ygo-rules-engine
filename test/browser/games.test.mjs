@@ -131,6 +131,26 @@ test("random games end with no error, and each comes back as it was", async (t) 
   );
 });
 
+test("in a sandboxed frame that may reach no network it plays whole games, with its files from the page", async (t) => {
+  const page = await open();
+  const { reached, program } = await page.run(
+    ...["startSealed", "/dist/out", newest],
+  );
+  // The network, the browser's databases and its storage.
+  assert.deepEqual(reached, ["TypeError", "SecurityError", "SecurityError"]);
+  assert.equal(program, newest.worker);
+  for (const { id, decks } of pairs) {
+    const game = await page.run("playGame", {
+      ...{ name: `sealed ${id}`, decks, answers: ANSWERS },
+    });
+    t.diagnostic(`${id}: ${game.answers} answers, ${spread(game.times)}`);
+    assert.deepEqual(game.back, { board: true, question: true, events: true });
+    assert.deepEqual(game.problems, []);
+  }
+  await page.close();
+  assert.deepEqual(page.problems, []);
+});
+
 test("how quick it is, and how large", async (t) => {
   const page = await open();
   const times = [];

@@ -149,7 +149,14 @@ const game = "game-1";
 const n = 7;
 /** By the message's `t`, each with one sample or more. */
 export const asks = {
-  hello: [{ t: "hello", id: 1, v: VERSION, release: HASH }],
+  hello: [
+    { t: "hello", id: 1, v: VERSION, release: HASH },
+    { t: "hello", id: 1, v: VERSION, release: HASH, files: "app" },
+  ],
+  file: [
+    { t: "file", name: `cards/${HASH}.json`, bytes: null },
+    { t: "file", name: `engine.${HASH}.wasm`, bytes: new ArrayBuffer(2) },
+  ],
   check: [{ t: "check", id: 2, codes: [16178681, 14558127] }],
   open: [
     { t: "open", id: 3, game, setup },
@@ -189,6 +196,12 @@ const state = {
 };
 export const replies = {
   hello: [{ t: "hello", re: 1, v: VERSION, program: PROGRAM, release: HASH }],
+  want: [
+    ...["cards/", "index/", "release.", "shared."].map((folder) => ({
+      ...{ t: "want", name: `${folder}${HASH}.json` },
+    })),
+    { t: "want", name: `engine.${HASH}.wasm` },
+  ],
   checked: [{ t: "checked", re: 2, cant: [{ code: 1, why: "unknown" }] }],
   state: [
     state,

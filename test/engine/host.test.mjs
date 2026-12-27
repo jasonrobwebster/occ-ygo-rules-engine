@@ -467,8 +467,11 @@ test("the other seat is asked, or passes by itself", async () => {
 
 // ------------------------------------------------------------- kept games
 
-/** The files as a later refresh leaves them: the old ones, and beside them new ones in which one card has another ATK. */
-function refreshed(code, attack) {
+/**
+ * The files as a later refresh leaves them: the old ones, and beside them new ones in which one card has other facts or
+ * another script.
+ */
+function refreshed(code, { facts = {}, ...more }) {
   const files = new Map();
   const put = (folder, value) => {
     const text = JSON.stringify(value);
@@ -478,7 +481,10 @@ function refreshed(code, attack) {
   const release = readJson(`release.${RELEASE}.json`);
   const part = readJson(`index/${release.index[code % 256]}.json`);
   const card = readJson(`cards/${part[code]}.json`);
-  const changed = put("cards/", { ...card, facts: { ...card.facts, attack } });
+  const changed = put("cards/", {
+    ...{ ...card, ...more },
+    facts: { ...card.facts, ...facts },
+  });
   const index = [...release.index];
   index[code % 256] = put("index/", { ...part, [code]: changed });
   return {
@@ -508,7 +514,7 @@ test("a kept game opens with its own files, and says what is gone or no longer t
   assert.ok(kept.answers.every(({ sum }) => typeof sum === "string"));
   app.close();
 
-  const newer = refreshed(raider, 2500);
+  const newer = refreshed(raider, { facts: { attack: 2500 } });
   const again = openApp(newer);
   await again.open({ kept });
   assert.deepEqual(again.state.board, landed.board);
@@ -546,6 +552,37 @@ test("a kept game opens with its own files, and says what is gone or no longer t
   assert.equal(changed.list.at(-1).answer, answer - 1);
   assert.equal(state.can.redo, false);
   changed.close();
+});
+
+test("a script that has an error is told as an event, with its card, and the game goes on", async () => {
+  const code = codeNamed("Snake-Eye Ash");
+  const script = `local s,id=GetID()
+function s.initial_effect(c)
+  local e1=Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_IGNITION)
+  e1:SetRange(LOCATION_HAND)
+  e1:SetOperation(function() Duel.NoSuchThing() end)
+  c:RegisterEffect(e1)
+end`;
+  const app = openApp(refreshed(code, { script }));
+  const unread = () =>
+    app.list
+      .flatMap(({ events }) => events)
+      .filter(({ t }) => t === "unread")
+      .map(({ what }) => what);
+  await app.open({ setup: setUp({ mine: { hand: ["Snake-Eye Ash"] } }) });
+  assert.deepEqual(unread(), []);
+  await app.do("answer", {
+    ids: [move(app.state, "activate-effect", "me hand 0")],
+  });
+  assert.deepEqual(unread(), [`an error in card ${code}'s script`]);
+  assert.equal(app.state.question.kind, "open");
+  // A step back takes it back, and it is told once each time.
+  await app.do("undo");
+  assert.deepEqual(unread(), []);
+  await app.do("redo");
+  assert.equal(unread().length, 1);
+  app.close();
 });
 
 test("an engine that breaks costs the one move, and the game goes on with another", async () => {

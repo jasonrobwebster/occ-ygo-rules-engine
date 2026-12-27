@@ -2,22 +2,13 @@
 // from the same deals: after each answer the board must be the one written down then, by card number.
 //   npm run test:engine    after `npm run build`
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { test } from "node:test";
 import { openInNode } from "../samples/host.mjs";
+import { idsFor, readSample, setupOf } from "../samples/index.mjs";
 
 const FOLDER = new URL("../samples/", import.meta.url);
 const NAMES = ["tribute-summon", "search", "link-summon", "hand-trap"];
-
-const handled = (seats) =>
-  seats.map((seat, at) =>
-    Object.fromEntries(
-      Object.entries(seat).map(([zone, codes]) => [
-        zone,
-        codes.map((code, order) => ({ id: `${at}-${zone}-${order}`, code })),
-      ]),
-    ),
-  );
 
 /** Our board in the form the samples have. Cards in a Deck or an Extra Deck are only counted there. */
 function told({ turn, seat, phase, lp, cards, chain }) {
@@ -47,55 +38,16 @@ function told({ turn, seat, phase, lp, cards, chain }) {
   };
 }
 
-const samePlace = (a, b) =>
-  a.zone === b.zone && a.seat === b.seat && a.slot === b.slot;
-
-/** The ids of what a sample's answer says, among what is asked now. */
-function idsFor(answer, question, board) {
-  const codeOf = (id) => board.cards.find((card) => card.id === id)?.code;
-  const all = question.moves ?? question.choices ?? [];
-  if (answer.pass) return ["pass"];
-  if (answer.phase) return [answer.phase];
-  if ("value" in answer)
-    return [all.find(({ value }) => value === answer.value)?.id];
-  if (answer.places)
-    return answer.places.map(
-      (place) => all.find((one) => samePlace(one.place, place))?.id,
-    );
-  if (answer.cards) {
-    const ids = [];
-    for (const { code, ...place } of answer.cards)
-      ids.push(
-        all.find(
-          (one) =>
-            one.code === code &&
-            samePlace(one.place, place) &&
-            !ids.includes(one.id),
-        )?.id,
-      );
-    return ids;
-  }
-  return [
-    all.find(
-      (move) =>
-        codeOf(move.card) === answer.code &&
-        (answer.do === undefined || move.do === answer.do),
-    )?.id,
-  ];
-}
-
 test("every sample is played", () => {
   const there = readdirSync(FOLDER).filter((name) => name.endsWith(".json"));
   assert.deepEqual(there.sort(), NAMES.map((name) => `${name}.json`).sort());
 });
 
 for (const name of NAMES) {
-  const sample = JSON.parse(readFileSync(new URL(`${name}.json`, FOLDER)));
+  const sample = readSample(name);
   test(sample.what, async () => {
     const app = await openInNode();
-    const setup = {
-      ...{ seed: sample.seed, sees: [0, 1], seats: handled(sample.seats) },
-    };
+    const setup = setupOf(sample);
     let state = await app.ask({ t: "open", game: name, setup });
     const act = async (t, more) =>
       (state = await app.ask({ t, game: name, n: state.n, ...more }));

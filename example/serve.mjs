@@ -19,6 +19,15 @@ const TYPES = {
 /** A name with a hash in it always holds the same bytes. */
 const FOR_GOOD = /[0-9a-f]{64}\.(js|json|wasm)$/;
 
+/** A page that shuts itself in: an origin of its own, no network, and nothing but its script and the engine to run. */
+const SEALED = "test/browser/sealed.html";
+const NO_NETWORK = [
+  "sandbox allow-scripts",
+  "default-src 'none'",
+  "script-src 'unsafe-inline' 'wasm-unsafe-eval'",
+  "worker-src blob:",
+].join("; ");
+
 /** The test decks as passcodes, and their cards' names, for the page. */
 const decks = () =>
   JSON.stringify({
@@ -51,6 +60,7 @@ export function serve({ port = 0, instead = new Map() } = {}) {
         "cache-control": FOR_GOOD.test(name)
           ? "public, max-age=31536000, immutable"
           : "no-cache",
+        ...(name === SEALED && { "content-security-policy": NO_NETWORK }),
       })
       .end(body);
   });

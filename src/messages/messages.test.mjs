@@ -14,6 +14,8 @@ const names = (value) => Object.keys(value).sort();
 /** Every object and list in a sample, by its path. */
 function* parts(value, path = []) {
   if (typeof value !== "object" || value === null) return;
+  // A file's bytes are one value.
+  if (value instanceof ArrayBuffer) return;
   yield path;
   for (const key of Object.keys(value))
     yield* parts(value[key], [...path, key]);
@@ -62,8 +64,10 @@ for (const [side, samples, fits] of SIDES)
           }
           refuses((one) => (one.added = { no: 1 }), "a key added");
           for (const key of Object.keys(part)) {
-            // Only `re` may be left out, where the program can speak unasked.
-            const free = key === "re" && !["hello", "checked"].includes(name);
+            // Only `re` may be left out, where the program can speak unasked, and who fetches the files.
+            const free =
+              (key === "re" && !["hello", "checked"].includes(name)) ||
+              (key === "files" && name === "hello");
             if (!isMap(path) && !free)
               refuses((one) => delete one[key], `no ${key}`);
             refuses((one) => (one[key] = "x".repeat(5000)), `long ${key}`);
@@ -71,6 +75,23 @@ for (const [side, samples, fits] of SIDES)
         }
       }
   });
+
+test("a file is asked for and given by its written name alone", () => {
+  const [want] = replies.want;
+  const [, file] = asks.file;
+  const hash = "3f".repeat(32);
+  for (const name of [
+    ...["release.json", `../cards/${hash}.json`, `cards/${hash}.js`],
+    ...[`cards/${hash.toUpperCase()}.json`, `cards/${hash}.json?x`, ""],
+    ...[`https://example.com/cards/${hash}.json`, `worker.${hash}.js`],
+  ]) {
+    assert.equal(isReply({ ...want, name }), false, name);
+    assert.equal(isAsk({ ...file, name }), false, name);
+  }
+  assert.equal(isAsk({ ...file, bytes: [0, 97] }), false);
+  assert.equal(isAsk({ ...file, bytes: new ArrayBuffer(2 ** 24) }), true);
+  assert.equal(isAsk({ ...file, bytes: new ArrayBuffer(2 ** 24 + 1) }), false);
+});
 
 test("the caps are the written ones", () => {
   const [open] = asks.open;

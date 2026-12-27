@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Sealed frame</title>
+  </head>
+  <body>
+    <script>
+      addEventListener("message", ({ data, source, ports: [port] }) => {
+        if (source !== parent || !port) return;
+        const address = URL.createObjectURL(new Blob([data.code]));
+        const worker = new Worker(address, { name: data.name });
+        port.onmessage = ({ data }) => worker.postMessage(data);
+        worker.onmessage = ({ data }) => port.postMessage(data);
+        worker.onerror = () => port.postMessage({ gone: true });
+        // For the test, which asks what can be reached from in here.
+        const tried = (work) => work().then(String, (error) => error.name);
+        const outside = document.referrer || "http://127.0.0.1/";
+        Promise.all([
+          tried(() => fetch(outside)),
+          tried(async () => indexedDB.open("a").readyState),
+          tried(async () => localStorage.length),
+        ]).then((reached) => parent.postMessage({ reached }, "*"));
+      });
+    </script>
+  </body>
+</html>

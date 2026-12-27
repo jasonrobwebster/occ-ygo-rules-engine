@@ -45,6 +45,8 @@ const seedOf = (hex) =>
  */
 export function* openInParts(core, { seed, seats, book, log = () => {} }) {
   const duel = { core, book, messages: [], prompt: null, ended: false };
+  /** The scripts that had an error, in words, since whoever plays the duel last emptied it. */
+  duel.failed = new Set();
   /** The scripts that the one being read asks for, put off until after it, or null when they are read at once. */
   let later = null;
   let whole = false;
@@ -67,7 +69,9 @@ export function* openInParts(core, { seed, seats, book, log = () => {} }) {
       if (/script not found/i.test(text)) return;
       // Only which card it was. The rest of the line can quote the script.
       const code = /\bc(\d+)\.lua/.exec(text)?.[1];
-      log(`A script error${code === undefined ? "" : ` in card ${code}`}`);
+      const where = code === undefined ? "a script" : `card ${code}'s script`;
+      duel.failed.add(`an error in ${where}`);
+      log(`An error in ${where}`);
     },
   });
   if (duel.handle === null) throw new Error("The engine made no duel");

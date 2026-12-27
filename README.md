@@ -22,24 +22,28 @@ npm run test:apart    # copies the committed files elsewhere, and does all of th
 
 - `npm run build -- --facts <file>` builds with the cards of a facts file. Without it, only the cards of the test decks are there. `npm run cards` makes the card files alone.
 - `npm run fetch -- --sources` also fetches the sources the engine was built from.
+- `npm run play -- --decks endymion,monarchs` plays a game in Node and prints every message, one a line. [`tools/play.mjs`](tools/play.mjs) says what else it can play.
+- `npm run release` makes the worker and the engine in `release/` again. Do it after any change in `src/`, `pins.json`, `package-lock.json` or `tools/build.mjs`, and commit it with the change: `npm test` fails until then.
+- `npm run served` makes the few cards of `test/served/` again, from its `facts.json`. Delete the old files first.
 - `node example/serve.mjs` serves the example page to this computer, once there is a build, and prints its address.
 - The browser tests use the Chromium of `playwright-core`. Once on each machine: `npx playwright-core install chromium`.
 
 ## What is where
 
-| Place                           | What it is                                                                       |
-| ------------------------------- | -------------------------------------------------------------------------------- |
-| [`pins.json`](pins.json)        | The one place that says which engine and scripts are used, with their hashes     |
-| `src/messages/`                 | The list of messages as data, its check, and a sample of each                    |
-| `src/engine/`                   | The engine's package, behind one module                                          |
-| `src/files/`                    | A data file by its hash                                                          |
-| `src/host/`                     | The game: questions, answers, going back, and looking ahead                      |
-| `src/events/`                   | Where each card is, and what happened                                            |
-| `src/keeper/`, `src/worker.mjs` | What the app starts. It holds the game, and ends a card's script that never ends |
-| `tools/`                        | Fetching, building, and in `tools/cards/` the card files                         |
-| `example/`                      | A bare page that plays through messages                                          |
-| `test/`                         | The engine and browser tests, with their decks                                   |
-| `dist/`                         | All that is fetched or built. None of it is committed                            |
+| Place                           | What it is                                                                        |
+| ------------------------------- | --------------------------------------------------------------------------------- |
+| [`pins.json`](pins.json)        | The one place that says which engine and scripts are used, with their hashes      |
+| `src/messages/`                 | The list of messages as data, its check, and a sample of each                     |
+| `src/engine/`                   | The engine's package, behind one module                                           |
+| `src/files/`                    | A data file by its hash                                                           |
+| `src/host/`                     | The game: questions, answers, going back, and looking ahead                       |
+| `src/events/`                   | Where each card is, and what happened                                             |
+| `src/keeper/`, `src/worker.mjs` | What the app starts. It holds the game, and ends a card's script that never ends  |
+| `tools/`                        | Fetching, building, and in `tools/cards/` the card files                          |
+| `example/`                      | A bare page that plays through messages, and how to start it in a sandboxed frame |
+| `release/`                      | The worker and the engine, ready to be served, and what they were made from       |
+| `test/`                         | The engine and browser tests, with their decks, and a release of a few cards      |
+| `dist/`                         | All that is fetched or built. None of it is committed                             |
 
 ## What is served
 
@@ -47,7 +51,7 @@ npm run test:apart    # copies the committed files elsewhere, and does all of th
 
 ## A newer engine or newer scripts
 
-Nothing fetched is ever edited. Change the version and the hash in `pins.json`, and what [NOTICES.md](NOTICES.md) says of that part. For a wrong hash, `npm run fetch` keeps nothing and prints the one it found. Then run every test above.
+Nothing fetched is ever edited. Change the version and the hashes in `pins.json`, and what [NOTICES.md](NOTICES.md) says of that part. For a wrong hash, `npm run fetch` keeps nothing and prints the one it found. Make `release/` and `test/served/` again, and then run every test above.
 
 ## Licence
 

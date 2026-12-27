@@ -6,7 +6,9 @@
 //
 //   to the host    { avoid: [key] }            first of all: moves that hung while looked ahead at
 //                  { ask: message }            one of the app's messages, with an id and an `n` of the host's own
+//                  { file: { name, bytes } }   a file from the app
 //   from the host  { ready: true }             once, when it can listen
+//                  { want: name }              it needs a file from the app
 //                  { say: message, kept }      a message for the app; with a `state`, the kept game whatever was hidden
 //                  { begin: key or null }      it begins one answer (null), or looks ahead at a move
 //                  { end: true }               what it began has ended
@@ -15,16 +17,20 @@
 
 /** How long one answer, or one move looked ahead at, may take. */
 export const LIMIT_MS = 5000;
+/** How long opening a kept game may take in all, fetching aside. Each of its answers may be quick, and there are many. */
+export const OPEN_LIMIT_MS = 60_000;
 /** How long the host's own file may take to load. */
 const LOAD_MS = 30_000;
 
 const realClock = {
+  now: () => performance.now(),
   setTimeout: (work, ms) => setTimeout(work, ms),
   clearTimeout: (timer) => clearTimeout(timer),
 };
 
 const WORDS = {
   hung: "A card's script never ended, so the move was taken back.",
+  long: "The game took too long to open.",
   engine: "The engine stopped by itself.",
 };
 
@@ -42,6 +48,7 @@ export function createKeeper({
   wrongWith,
   clock = realClock,
   limit = LIMIT_MS,
+  openLimit = OPEN_LIMIT_MS,
 }) {
   let host = null;
   /** The app's hello, said again to each new host. */
@@ -90,6 +97,9 @@ export function createKeeper({
       looking: null,
       fetching: false,
       timer: null,
+      /** The kept game whose opening the timer also counts, and since when. */
+      opening: null,
+      since: 0,
     };
     host = mine;
     mine.port = start({
@@ -157,6 +167,7 @@ export function createKeeper({
       mine.looking = message.begin ?? mine.looking;
     else if (message.end) mine.looking = null;
     else if ("fetching" in message) mine.fetching = message.fetching;
+    else if ("want" in message) tell({ t: "want", name: message.want });
     else if ("done" in message) done(mine, message.done);
     else if (message.say) said(mine, message.say, message.kept);
     watch(mine);
@@ -196,16 +207,28 @@ export function createKeeper({
 
   // ------------------------------------------------------------- when it stops
 
-  /** The time runs while the host has something to do, and begins anew with each thing it says. */
+  /**
+   * The time runs while the host has something to do, and begins anew with each thing it says. A kept game that is being
+   * opened also has a time for the whole of it, which doesn't.
+   */
   function watch(mine) {
     clock.clearTimeout(mine.timer);
-    mine.timer = null;
+    if (mine.opening !== null) mine.opening.spent += clock.now() - mine.since;
+    Object.assign(mine, { timer: null, opening: null });
     if (host !== mine || mine.fetching) return;
     if (mine.open.size === 0 && mine.looking === null) return;
-    mine.timer = clock.setTimeout(
-      () => stopped(mine, "hung"),
-      mine.ready ? limit : LOAD_MS,
-    );
+    const [first] = mine.open.values();
+    let left = Infinity;
+    if (mine.ready && first?.message.kept) {
+      first.spent ??= 0;
+      Object.assign(mine, { opening: first, since: clock.now() });
+      left = Math.max(0, openLimit - first.spent);
+    }
+    const quiet = mine.ready ? limit : LOAD_MS;
+    mine.timer =
+      left < quiet
+        ? clock.setTimeout(() => stopped(mine, "hung", WORDS.long), left)
+        : clock.setTimeout(() => stopped(mine, "hung"), quiet);
   }
 
   function leave(mine) {
@@ -214,7 +237,7 @@ export function createKeeper({
     mine.port?.end();
   }
 
-  function stopped(mine, why) {
+  function stopped(mine, why, words) {
     leave(mine);
     const { looking } = mine;
     if (looking !== null && !avoid.has(looking)) {
@@ -231,7 +254,7 @@ export function createKeeper({
     const ours = guilty === undefined || guilty.ours !== undefined;
     if (ours) {
       // The game can't be brought back, so it is gone.
-      if (held !== null) fail(undefined, held.game, why);
+      if (held !== null) fail(undefined, held.game, why, words);
       held = null;
       if (guilty?.ours === "hello")
         // The host itself doesn't start, so nothing that waits can be answered.
@@ -240,7 +263,7 @@ export function createKeeper({
     } else if (guilty.message.t === "open") held = null;
     if (!ours) {
       asks = asks.filter((one) => one !== guilty);
-      fail(guilty.message.id, guilty.message.game, why);
+      fail(guilty.message.id, guilty.message.game, why, words);
     }
     if (held !== null || asks.length > 0) again(false);
   }
@@ -252,6 +275,12 @@ export function createKeeper({
     take(message) {
       const error = refuse(message);
       if (error !== null) return send(error);
+      if (message.t === "file") {
+        // It answers the host there is. One started since asks for its files itself.
+        const { name, bytes } = message;
+        if (host !== null) post(host, { file: { name, bytes } });
+        return;
+      }
       if (message.t === "hello") hello = message;
       ask(message);
     },

@@ -2,9 +2,12 @@
 // kept as MESSAGES.md says, and each message held to the written list on this side too.
 import { VERSION, wrongInAsk, wrongInReply } from "../src/messages/index.mjs";
 
-/** `heard` is told of every message, for a page that draws. */
-export function createClient(address, { heard = () => {} } = {}) {
-  const worker = new Worker(address, { type: "module" });
+/**
+ * `from` is the worker file's address, or what stands in for the worker (sealed.mjs). `heard` is told of every message,
+ * for a page that draws.
+ */
+export function createClient(from, { heard = () => {} } = {}) {
+  const worker = from.postMessage ? from : new Worker(from, { type: "module" });
   const waiting = new Map();
   let count = 0;
   let boards = [];
@@ -28,7 +31,8 @@ export function createClient(address, { heard = () => {} } = {}) {
         worker.postMessage(whole);
       });
     },
-    hello: (release) => client.ask({ t: "hello", v: VERSION, release }),
+    hello: (release, more = {}) =>
+      client.ask({ t: "hello", v: VERSION, release, ...more }),
     /** One about the board in view. */
     act: (t, more = {}) =>
       client.ask({ t, game: client.state.game, n: client.state.n, ...more }),

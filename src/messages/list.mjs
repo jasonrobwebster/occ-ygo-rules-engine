@@ -36,6 +36,8 @@ export const CAPS = {
   codes: 600,
   /** Anything the program lists by itself, such as cards on a board. */
   many: 10_000,
+  /** Bytes in one file: 16 MB. */
+  bytes: 1 << 24,
 };
 
 /** What a handle begins with when the program made it: a token's, or a hidden card's. The app's own never do. */
@@ -95,6 +97,15 @@ const hash = matching(/^[0-9a-f]{64}$/, "isn't 64 hex digits");
 const program = matching(
   /^worker\.[0-9a-f]{64}\.js$/,
   "isn't the name of a worker file",
+);
+/** A data file's name, as it lies beside the worker file. The app makes an address of nothing else. */
+const fileName = matching(
+  /^(?:(?:cards\/|index\/|release\.|shared\.)[0-9a-f]{64}\.json|engine\.[0-9a-f]{64}\.wasm)$/,
+  "isn't the name of a data file",
+);
+const bytes = fits(
+  (v) => v instanceof ArrayBuffer && v.byteLength <= CAPS.bytes,
+  "isn't bytes, or too many",
 );
 const pose = nullOr(oneOf(["atk", "def"]));
 const race = matching(
@@ -372,7 +383,13 @@ const ask = (t, ...forms) =>
 
 /** From the app to the program. */
 export const ASKS = Object.fromEntries([
-  ask("hello", { v: is(VERSION), release: hash }),
+  ask(
+    "hello",
+    { v: is(VERSION), release: hash, files: is("app") },
+    { v: is(VERSION), release: hash },
+  ),
+  // It answers a `want`, so it has no id of its own.
+  message("file", { name: fileName, bytes: nullOr(bytes) }),
   ask("check", { codes: listOf(code, CAPS.codes) }),
   // An answer, and an opening, is told by the key it has. The more usual one is last, since what is wrong is told of it.
   ask("open", { game, kept }, { game, setup }),
@@ -422,6 +439,7 @@ const said = (t, keys, maybe) => object({ t: is(t), ...keys }, maybe);
 /** From the program to the app. `re` is left out when nothing was asked. */
 export const REPLIES = {
   hello: said("hello", { re: count, v: is(VERSION), program, release: hash }),
+  want: said("want", { name: fileName }),
   checked: said("checked", { re: count, cant }),
   state: also(
     said(

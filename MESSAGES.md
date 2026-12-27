@@ -1,6 +1,6 @@
 # The messages, version 1
 
-The program is one web worker. An app starts it from an address, posts messages to it and reads the messages it posts back. Nothing else is shared. The app mustn't give that worker the name `host`, by which the program knows the worker it starts inside itself.
+The program is one web worker. An app starts it from an address, posts messages to it and reads the messages it posts back. Nothing else is shared. An app that starts it from a `blob:` address gives the worker the name of the file, `worker.<hash>.js`, since the address no longer says it. No other name is needed, and one that begins with `host:` mustn't be used: the program knows the worker it starts inside itself by that.
 
 The same list, as data, is in [`src/messages/list.mjs`](src/messages/list.mjs), and every message is held to it on its way in and out: every key there, each of its kind and under its cap, and no key that isn't in the list. The samples here are those of [`src/messages/samples.mjs`](src/messages/samples.mjs). `<hash>` stands for 64 hex digits.
 
@@ -13,11 +13,21 @@ The same list, as data, is in [`src/messages/list.mjs`](src/messages/list.mjs), 
 - **Nothing is dealt or shuffled before the game.** The app sends both hands, Decks and Extra Decks in order.
 - **What the engine allows is an observation, not a ruling.** Rulings come from Konami.
 
+### The files
+
+The program needs data files, each named by the hash of its bytes, and it checks every one against its name.
+
+- **Started from an address,** it fetches them itself, from beside the worker file.
+- **With `files: "app"` in the `hello`,** it fetches nothing. For each file it sends a `want` with the name, and the app answers with a `file`: the same `name`, and the `bytes` as an `ArrayBuffer`, or null when there is no such file. So it runs where no network can be reached, such as a sandboxed frame. [`example/sealed.mjs`](example/sealed.mjs) does this.
+- **A name** is `release.<hash>.json`, `shared.<hash>.json`, `index/<hash>.json`, `cards/<hash>.json` or `engine.<hash>.wasm`. The app should make an address of nothing else.
+- A file can be wanted again, after a move that hung or a file that was gone. The time a file takes counts against no move.
+
 ## From the app to the program
 
 | `t`                    | Also has                                                                   | Answered by         |
 | ---------------------- | -------------------------------------------------------------------------- | ------------------- |
-| `hello`                | `v`, `release` (the hash in `release.json`)                                | `hello`             |
+| `hello`                | `v`, `release` (the hash in `release.json`), and `files: "app"` or nothing | `hello`             |
+| `file`                 | `name`, and `bytes` or null. It has no `id`, and answers a `want`          | nothing             |
 | `check`                | `codes`: passcodes                                                         | `checked`           |
 | `open`                 | `game`, and `setup` for a new game or `kept` for one to give back          | `state`, or `error` |
 | `answer`               | `game`, `n`, and `ids` of the choices, or `code` for a `name` question     | `state`             |
@@ -30,6 +40,8 @@ The same list, as data, is in [`src/messages/list.mjs`](src/messages/list.mjs), 
 
 ```jsonl
 { "t": "hello", "id": 1, "v": 1, "release": "<hash>" }
+{ "t": "hello", "id": 1, "v": 1, "release": "<hash>", "files": "app" }
+{ "t": "file", "name": "cards/<hash>.json", "bytes": null }
 { "t": "check", "id": 2, "codes": [16178681, 14558127] }
 { "t": "open", "id": 3, "game": "game-1", "setup": { "...": "see The set-up" } }
 { "t": "open", "id": 4, "game": "game-1", "kept": { "...": "see A kept game" } }
@@ -73,13 +85,14 @@ The same list, as data, is in [`src/messages/list.mjs`](src/messages/list.mjs), 
 - `sees` lists the seats whose hidden cards may be told: `[0, 1]` for one person playing both.
 - In a new game the other seat is asked for its responses, as if `respond` had said so.
 
-**Caps:** 100 cards in a list, 600 passcodes in a `check`, 200 ids in an answer, 5,000 answers in a kept game, 64 characters in a handle or a game's name, and 200 in the id of a choice.
+**Caps:** 100 cards in a list, 600 passcodes in a `check`, 200 ids in an answer, 5,000 answers in a kept game, 64 characters in a handle or a game's name, 200 in the id of a choice, and 16 MB in a file.
 
 ## From the program to the app
 
 | `t`       | Also has                                                                                                                                |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `hello`   | `v`, `program` (the worker file's own name), `release`                                                                                  |
+| `want`    | `name`: the app should give this file. Only after a `hello` with `files: "app"`                                                         |
 | `checked` | `cant`: `[{ code, why }]`, `why` being `unknown`, `no-script` or `token` (it makes a token that can't be read)                          |
 | `state`   | The question and the board after an answer, below                                                                                       |
 | `looked`  | `game`, `n`, `moves`: for each move's id, the choices of the question that would follow it, or none. Several at a time, and unasked too |
@@ -87,6 +100,7 @@ The same list, as data, is in [`src/messages/list.mjs`](src/messages/list.mjs), 
 
 ```jsonl
 { "t": "hello", "re": 1, "v": 1, "program": "worker.<hash>.js", "release": "<hash>" }
+{ "t": "want", "name": "cards/<hash>.json" }
 { "t": "checked", "re": 2, "cant": [{ "code": 1, "why": "unknown" }] }
 { "t": "looked", "re": 7, "game": "game-1", "n": 7, "moves": { "activate:0": [{ "id": "card:0", "card": "a2", "code": 20409757, "place": { "zone": "deck", "seat": 0, "slot": 0, "order": 0, "host": null } }], "set:0": [] } }
 ```
@@ -105,12 +119,12 @@ The same list, as data, is in [`src/messages/list.mjs`](src/messages/list.mjs), 
 | `cards`   | The set-up has cards that can't be played. No game was opened                    | `cant`                                      |
 | `refused` | The answer isn't offered, or the card named isn't allowed. The game is as it was |                                             |
 | `stale`   | The request names another `n`                                                    |                                             |
-| `hung`    | A card's script never ended, and the move was taken back                         |                                             |
+| `hung`    | A card's script never ended, or a kept game took over a minute to open           |                                             |
 | `files`   | Files that are needed are gone                                                   | `codes`: the cards that need them           |
 | `differs` | A game given back isn't the same game                                            | `answer`: the first one whose board differs |
 | `engine`  | The engine stopped                                                               |                                             |
 
-After `hung`, `differs` or `engine`, a `state` of the last good board follows when there is one. A game that hangs again while it is given back is closed, and no `state` follows. After `differs`, the answers from that one on are gone, so a Redo doesn't reach them.
+After `hung`, `differs` or `engine`, a `state` of the last good board follows when there is one. A move that hangs is given up after 5 seconds. Opening a kept game is given up after 60 seconds in all, files aside, and then no `state` follows and no game is open. A game that hangs again while it is given back is closed, and no `state` follows. After `differs`, the answers from that one on are gone, so a Redo doesn't reach them.
 
 ```jsonl
 { "t": "error", "re": 5, "game": "game-1", "why": "refused", "words": "What happened, in words." }
@@ -206,6 +220,7 @@ All have `kind`, `seat` (who is asked), `card` (whose effect or move it is, or n
 - **A move** is `{ id, do, card, effect }`. `do` is `normal-summon`, `tribute-summon`, `flip-summon`, `special-summon`, `synchro-summon`, `xyz-summon`, `link-summon`, `pendulum-summon`, `set`, `change-position`, `activate`, `activate-effect` or `attack`. A `pendulum-summon` names the Scale's card.
 - **An `effect`** is null or `{ code, text }`: a card's passcode and the place of the words in that card's own list, counted from 0. With the `code` 0, `text` is a number in the engine's own list of words, which EDOPro's programs call the system strings: "add to hand", say. The program has no words for either, and the app finds them.
 - **The `effect` of an `options` question** is what a `yes-no` asks, in the same form. It is null when the engine doesn't say, and for every other `as`.
+- **A card that is picked already** has an `id` that begins with `picked:` in a `cards` question. The engine asks for some cards one at a time, with `min` and `max` 1, and answering with a picked card takes it back.
 - **`total`** is for cards that must add up. `values` has one or two numbers for each choice, since a card may count as either.
 - **`as`** says what an option's `value` is:
 
@@ -238,7 +253,7 @@ After every answer the program holds what its events add up to against the engin
 - **No message of the engine's** says that ATK, DEF or a Level changed, that an equip ended, or that all of a card's counters went at once. The program reads these from the field and sends them as `stats`, `equip` and `counter`.
 - **Adding events up:** a card that leaves the field or turns face-down loses its counters and its numbers, and one that leaves the field its `equip`. `resolve` drops the links above it. Orders in a pile close up. After a `shuffle` of a Deck or an Extra Deck, the board has the new order.
 - **A `target` with the `link` 0** wasn't chosen by a chain link.
-- **`unread`** is for a card that comes from nowhere and isn't a token, for a message about a card that isn't where it says, for a card's file or script that no release has, and for five of the engine's messages that need rules or modes not used here: `reverse-deck`, `tag-swap`, `reload-field`, `match-kill` and `custom-msg`.
+- **`unread`** is for a card that comes from nowhere and isn't a token, for a message about a card that isn't where it says, for a card's file or script that no release has, for a script that had an error and so did only a part of what it says (`an error in card 16178681's script`), and for five of the engine's messages that need rules or modes not used here: `reverse-deck`, `tag-swap`, `reload-field`, `match-kill` and `custom-msg`.
 - **`corrected` with `gone`** and no card is a card that the engine no longer has. A `move` to null follows.
 - **When a seat is hidden from the app,** `unread` and `corrected` come without numbers and true values.
 

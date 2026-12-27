@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createKeeper, LIMIT_MS } from "./keeper.mjs";
+import { createKeeper, LIMIT_MS, OPEN_LIMIT_MS } from "./keeper.mjs";
 
 /** A clock that only moves when it is told to. */
 function falseClock() {
   let now = 0;
   const timers = new Set();
   return {
+    now: () => now,
     setTimeout(work, ms) {
       const timer = { work, at: now + ms };
       timers.add(timer);
@@ -154,6 +155,36 @@ test("a long game given back isn't cut off, and neither is fetching", () => {
   hosts[0].answers("open", state(2));
   clock.pass(LIMIT_MS * 10);
   assert.equal(hosts.length, 1);
+});
+
+test("a kept game that takes too long in all is given up, however quick each answer is", () => {
+  const { keeper, told, hosts, clock } = opened();
+  keeper.take({ t: "open", id: 3, game: "h", kept: {} });
+  const step = LIMIT_MS / 2;
+  for (let spent = step; spent < OPEN_LIMIT_MS; spent += step) {
+    hosts[0].says({ begin: null });
+    clock.pass(step);
+    // Files take the time they take.
+    hosts[0].says({ fetching: true });
+    clock.pass(OPEN_LIMIT_MS);
+    hosts[0].says({ fetching: false });
+  }
+  assert.deepEqual([told, hosts[0].ended], [[], false]);
+  clock.pass(step);
+  const { why, re, game } = told.at(-1);
+  assert.deepEqual([why, re, game], ["hung", 3, "h"]);
+  assert.deepEqual([told.length, hosts.length], [1, 1]);
+});
+
+test("a file goes from the app to the host that asked for it", () => {
+  const { keeper, told, hosts } = opened();
+  hosts[0].says({ want: "cards/a.json" });
+  assert.deepEqual(told, [{ t: "want", name: "cards/a.json" }]);
+  const bytes = new ArrayBuffer(1);
+  keeper.take({ t: "file", name: "cards/a.json", bytes });
+  assert.deepEqual(hosts[0].got.at(-1), {
+    file: { name: "cards/a.json", bytes },
+  });
 });
 
 test("a move that hangs while looked ahead at costs no error, and the next host leaves it alone", () => {

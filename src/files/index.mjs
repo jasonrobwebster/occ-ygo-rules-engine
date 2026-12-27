@@ -1,5 +1,7 @@
 // The program's data files, each by its hash and checked against it. `load(name)` is passed in: the network beside the
-// worker file in a browser, the disk in Node. It gives a file's bytes, or null when there is no such file.
+// worker file or the app itself in a browser, the disk in Node. It gives a file's bytes, or null when there is no such
+// file.
+import { sha256 } from "./sha256.mjs";
 
 /** Thrown when a file is gone, or isn't what its name says. `codes` are the cards that need it. */
 export class FileGone extends Error {
@@ -14,13 +16,6 @@ export class FileGone extends Error {
 const isHash = (value) =>
   typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 const PARTS = 256;
-
-async function hashOf(bytes) {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-}
 
 /** A card's facts as the engine wants them. A race can be a number too large for JSON, so it travels as text. */
 const revive = ({ code, facts }) => ({
@@ -38,8 +33,7 @@ export function createFiles(load, { engine: engineHash = null } = {}) {
     if (!isHash(hash)) return Promise.reject(new FileGone("A file"));
     const read = async () => {
       const bytes = await load(name).catch(() => null);
-      if (bytes === null || (await hashOf(bytes)) !== hash)
-        throw new FileGone(name);
+      if (bytes === null || sha256(bytes) !== hash) throw new FileGone(name);
       return bytes;
     };
     if (!held.has(name)) {

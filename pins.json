@@ -7,6 +7,7 @@
       "version": "0.1.7",
       "licence": "MIT on the package. The .wasm inside is EDOPro's core, AGPL-3.0-or-later",
       "archive": "https://registry.npmjs.org/ocgcore-wasm/-/ocgcore-wasm-0.1.7.tgz",
+      "wasm256": "bb866e4a06c5607f0bb297df66c1500783e0e1469e8834d97f58e7a2505eda6c",
       "sha256": "3992ddaab108c9abd5b665b244109636eb0b21e112ee07008b665008f637b653"
     },
     {
