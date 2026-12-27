@@ -1,0 +1,24 @@
+{
+  "name": "yugioh-rules-engine",
+  "version": "0.1.0",
+  "description": "A program for a browser worker that plays Yu-Gi-Oh! by EDOPro's rules and speaks plain messages",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "fetch": "node tools/fetch.mjs",
+    "cards": "node tools/cards/index.mjs",
+    "build": "node tools/build.mjs",
+    "test": "node --test \"src/**/*.test.mjs\" \"tools/**/*.test.mjs\"",
+    "test:engine": "node --test \"test/engine/*.test.mjs\"",
+    "test:browser": "node --test --test-concurrency=1 \"test/browser/*.test.mjs\"",
+    "test:apart": "node tools/apart.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright-core": "1.64.1"
+  }
+}

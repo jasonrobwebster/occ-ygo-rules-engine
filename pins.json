@@ -1,0 +1,45 @@
+{
+  "note": "The engine and the card scripts, each at one exact version, and the sources the engine was built from. sha256 is of a package's archive. files256 is SHA-256 over the sorted lines \"<path> <sha256 of the file>\" of every file kept: all of a source, and of the scripts the shared ones, official/ and pre-release/. A source is fetched only with --sources. When a version changes here, NOTICES.md says the same.",
+  "entries": [
+    {
+      "kind": "package",
+      "name": "ocgcore-wasm",
+      "version": "0.1.7",
+      "licence": "MIT on the package. The .wasm inside is EDOPro's core, AGPL-3.0-or-later",
+      "archive": "https://registry.npmjs.org/ocgcore-wasm/-/ocgcore-wasm-0.1.7.tgz",
+      "sha256": "3992ddaab108c9abd5b665b244109636eb0b21e112ee07008b665008f637b653"
+    },
+    {
+      "kind": "scripts",
+      "name": "scripts",
+      "version": "4ca96db3e1fbbb7e2aca873e1f7c37e4911bb54a",
+      "licence": "AGPL-3.0-or-later",
+      "archive": "https://codeload.github.com/ProjectIgnis/CardScripts/tar.gz/4ca96db3e1fbbb7e2aca873e1f7c37e4911bb54a",
+      "files256": "3b382739742125021d850d2a935ad97f55708bce7dad234113d3c5d278a68066"
+    },
+    {
+      "kind": "source",
+      "name": "sources/ocgcore-wasm",
+      "version": "70003ac4ffc55c32f4061d405a926a693ee2cc6a",
+      "licence": "MIT",
+      "archive": "https://codeload.github.com/n1xx1/ocgcore-wasm/tar.gz/70003ac4ffc55c32f4061d405a926a693ee2cc6a",
+      "files256": "b2af8362d5d382f5a1d1ae90534e8d2e00e3fd2103b2996f73ce82390b02afaf"
+    },
+    {
+      "kind": "source",
+      "name": "sources/ygopro-core",
+      "version": "1e3bcfd95560eea7bddd00ef79a13b247d9a6585",
+      "licence": "AGPL-3.0-or-later, with parts under MIT",
+      "archive": "https://codeload.github.com/edo9300/ygopro-core/tar.gz/1e3bcfd95560eea7bddd00ef79a13b247d9a6585",
+      "files256": "91dd2f6226ab393a9ed01a00d32ef3aa90519a210d399f3551d0d4f819c4f2d6"
+    },
+    {
+      "kind": "source",
+      "name": "sources/lua",
+      "version": "6e22fedb74cf0c9b6656e9fce8b7331db847c605",
+      "licence": "MIT",
+      "archive": "https://codeload.github.com/lua/lua/tar.gz/6e22fedb74cf0c9b6656e9fce8b7331db847c605",
+      "files256": "8abd39363d29dcc230c922d0ad633aa2c9130aff6524044e8a61bf9cff1d5243"
+    }
+  ]
+}

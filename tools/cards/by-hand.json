@@ -1,0 +1,237 @@
+{
+  "archetypes": [
+    {
+      "archetype": "SET_SUPERHEAVY_SAMURAI_SOUL",
+      "inName": "Superheavy Samurai Soul",
+      "script": 34496660,
+      "why": "The name goes on in one word, as in Soulshield."
+    },
+    {
+      "archetype": "SET_SPROUT",
+      "inName": "sprout",
+      "script": 20579538,
+      "why": "The word is the end of another one."
+    },
+    {
+      "archetype": "SET_GOBLIN_RIDER",
+      "inName": "Goblin Biker",
+      "script": 24079759,
+      "why": "The list has another English name."
+    },
+    {
+      "archetype": "SET_TRUE_DRACO_KING",
+      "inName": "True Draco",
+      "script": 94982447,
+      "why": "One number stands for two names."
+    },
+    {
+      "archetype": "SET_TRUE_DRACO_KING",
+      "inName": "True King",
+      "script": 94982447,
+      "why": "One number stands for two names."
+    },
+    {
+      "archetype": "SET_NUMEROUNIOUS",
+      "inName": "Numerounius",
+      "script": 20936251,
+      "why": "The list spells it in another way."
+    },
+    {
+      "archetype": "SET_NUMBER_SPELL_TRAP",
+      "inName": "Number",
+      "script": 69852487,
+      "why": "The script itself takes only Spells and Traps."
+    },
+    {
+      "archetype": "SET_WHITE_KNIGHT_NIGHT",
+      "inName": "White Knight",
+      "script": 14732294,
+      "why": "One number stands for two names."
+    },
+    {
+      "archetype": "SET_WHITE_KNIGHT_NIGHT",
+      "inName": "White Night",
+      "script": 14732294,
+      "why": "One number stands for two names."
+    },
+    {
+      "archetype": "SET_WHITE_CROW",
+      "inName": "Winter Raven",
+      "script": 63928793,
+      "why": "The list has the name from before the release."
+    },
+    {
+      "archetype": "SET_LEGENDARY_DRAGON",
+      "card": "The Eye of Timaeus",
+      "belongs": true,
+      "script": 89397517,
+      "why": "It is always treated as the Legendary Dragon in its text, and no card has that name."
+    },
+    {
+      "archetype": "SET_LEGENDARY_DRAGON",
+      "card": "The Fang of Critias",
+      "belongs": true,
+      "script": 89397517,
+      "why": "It is always treated as the Legendary Dragon in its text, and no card has that name."
+    },
+    {
+      "archetype": "SET_LEGENDARY_DRAGON",
+      "card": "The Claw of Hermos",
+      "belongs": true,
+      "script": 89397517,
+      "why": "It is always treated as the Legendary Dragon in its text, and no card has that name."
+    }
+  ],
+  "tokens": [
+    {
+      "card": "Super Hippo Carnival",
+      "script": 11050415,
+      "line": "for i=1,ft do",
+      "numbers": [11050416, 11050417, 11050418, 11050419, 11050420],
+      "name": "Hippo Token",
+      "atk": 0,
+      "def": 0,
+      "level": 1,
+      "race": "RACE_BEAST",
+      "attribute": "ATTRIBUTE_EARTH"
+    },
+    {
+      "card": "Ojama Duo",
+      "script": 14470845,
+      "line": "Duel.IsPlayerCanSpecialSummonMonster(tp,TOKEN_OJAMA,SET_OJAMA,TYPES_TOKEN,0,1000,2,RACE_BEAST,ATTRIBUTE_LIGHT,POS_FACEUP_DEFENSE,1-tp)",
+      "numbers": [14470846, 14470847],
+      "name": "Ojama Token",
+      "setcode": "SET_OJAMA",
+      "atk": 0,
+      "def": 1000,
+      "level": 2,
+      "race": "RACE_BEAST",
+      "attribute": "ATTRIBUTE_LIGHT"
+    },
+    {
+      "card": "Mecha Phantom Beast Harrliard",
+      "script": 20368763,
+      "line": "Duel.IsPlayerCanSpecialSummonMonster(tp,TOKEN_MECHA_PHANTOM_BEAST,SET_MECHA_PHANTOM_BEAST,TYPES_TOKEN,0,0,3,RACE_MACHINE,ATTRIBUTE_WIND)",
+      "numbers": [20368764],
+      "name": "Mecha Phantom Beast Token",
+      "setcode": "SET_MECHA_PHANTOM_BEAST",
+      "atk": 0,
+      "def": 0,
+      "level": 3,
+      "race": "RACE_MACHINE",
+      "attribute": "ATTRIBUTE_WIND"
+    },
+    {
+      "card": "Mecha Phantom Beast Dracossack",
+      "script": 22110647,
+      "line": "Duel.IsPlayerCanSpecialSummonMonster(tp,TOKEN_MECHA_PHANTOM_BEAST,SET_MECHA_PHANTOM_BEAST,TYPES_TOKEN,0,0,3,RACE_MACHINE,ATTRIBUTE_WIND)",
+      "numbers": [22110648],
+      "name": "Mecha Phantom Beast Token",
+      "setcode": "SET_MECHA_PHANTOM_BEAST",
+      "atk": 0,
+      "def": 0,
+      "level": 3,
+      "race": "RACE_MACHINE",
+      "attribute": "ATTRIBUTE_WIND"
+    },
+    {
+      "card": "Mecha Phantom Beast Tetherwolf",
+      "script": 67922702,
+      "line": "Duel.IsPlayerCanSpecialSummonMonster(tp,TOKEN_MECHA_PHANTOM_BEAST,SET_MECHA_PHANTOM_BEAST,TYPES_TOKEN,0,0,3,RACE_MACHINE,ATTRIBUTE_WIND)",
+      "numbers": [67922703],
+      "name": "Mecha Phantom Beast Token",
+      "setcode": "SET_MECHA_PHANTOM_BEAST",
+      "atk": 0,
+      "def": 0,
+      "level": 3,
+      "race": "RACE_MACHINE",
+      "attribute": "ATTRIBUTE_WIND"
+    },
+    {
+      "card": "Chaos Witch",
+      "script": 30327674,
+      "line": "e1:SetLabel(id+1,0,TYPES_TOKEN,1000,500,2,RACE_FIEND,ATTRIBUTE_DARK)",
+      "numbers": [30327675],
+      "name": "Dark Beast Token",
+      "atk": 1000,
+      "def": 500,
+      "level": 2,
+      "race": "RACE_FIEND",
+      "attribute": "ATTRIBUTE_DARK"
+    },
+    {
+      "card": "Chaos Witch",
+      "script": 30327674,
+      "line": "e2:SetLabel(id+2,0,TYPES_TOKEN+TYPE_TUNER,500,1000,2,RACE_FAIRY,ATTRIBUTE_LIGHT)",
+      "numbers": [30327676],
+      "name": "Light Beast Token",
+      "type": "TYPES_TOKEN+TYPE_TUNER",
+      "atk": 500,
+      "def": 1000,
+      "level": 2,
+      "race": "RACE_FAIRY",
+      "attribute": "ATTRIBUTE_LIGHT"
+    },
+    {
+      "card": "Curse of Aramatir",
+      "script": 34690953,
+      "line": "local token_stats={TOKEN_ADVENTURER,0,TYPES_TOKEN,2000,2000,4,RACE_FAIRY,ATTRIBUTE_EARTH}",
+      "numbers": [3285552],
+      "name": "Adventurer Token",
+      "atk": 2000,
+      "def": 2000,
+      "level": 4,
+      "race": "RACE_FAIRY",
+      "attribute": "ATTRIBUTE_EARTH"
+    },
+    {
+      "card": "Scapeghost",
+      "script": 67284107,
+      "line": "i=(i+1)%4",
+      "numbers": [67284108, 67284109, 67284110, 67284111],
+      "name": "Black Sheep Token",
+      "atk": 0,
+      "def": 0,
+      "level": 1,
+      "race": "RACE_ZOMBIE",
+      "attribute": "ATTRIBUTE_DARK"
+    },
+    {
+      "card": "Reactor Slime",
+      "script": 79387392,
+      "line": "Duel.IsPlayerCanSpecialSummonMonster(tp,TOKEN_SLIME,SET_SLIME,TYPES_TOKEN,500,500,1,RACE_AQUA,ATTRIBUTE_WATER)",
+      "numbers": [79387393],
+      "name": "Slime Token",
+      "setcode": "SET_SLIME",
+      "atk": 500,
+      "def": 500,
+      "level": 1,
+      "race": "RACE_AQUA",
+      "attribute": "ATTRIBUTE_WATER"
+    },
+    {
+      "card": "Ancient Warriors Saga - Chivalrous Path",
+      "script": 82255872,
+      "line": "Duel.IsPlayerCanSpecialSummonMonster(tp,id+1,SET_ANCIENT_WARRIORS,TYPES_TOKEN,500,500,1,RACE_BEAST_WARRIOR,ATTRIBUTE_WIND)",
+      "numbers": [82255873],
+      "name": "Ancient Warriors Token",
+      "setcode": "SET_ANCIENT_WARRIORS",
+      "atk": 500,
+      "def": 500,
+      "level": 1,
+      "race": "RACE_BEASTWARRIOR",
+      "attribute": "ATTRIBUTE_WIND"
+    },
+    {
+      "card": "Crystal Aegis",
+      "script": 58371671,
+      "line": "token:Race(tc:GetOriginalRace())",
+      "numbers": [58371672],
+      "name": "Crystal Beast Token",
+      "setcode": "SET_CRYSTAL_BEAST",
+      "atk": 0,
+      "def": 0,
+      "level": 1
+    }
+  ]
+}

@@ -1,0 +1,180 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { allows } from "../engine/allows.mjs";
+import {
+  ATTRIBUTE,
+  LOCATION as L,
+  MESSAGE as M,
+  OPCODE as O,
+  TYPE,
+} from "../engine/numbers.mjs";
+import { questionOf } from "./questions.mjs";
+
+const ask = (prompt, about = {}) =>
+  questionOf(
+    { player: 0, ...prompt },
+    {
+      find: () => null,
+      passcodeOf: (number) => number,
+      factsOf: () => null,
+      now: () => ({ level: 4, position: 1 }),
+      ...{ hint: null, links: 0, acting: null, ...about },
+    },
+  );
+const cards = (key, values) =>
+  values.map((value, sequence) => ({
+    ...{ code: 1, controller: 0, location: L.MZONE, sequence, [key]: value },
+  }));
+const taken = (asked, ...ids) => asked.read({ ids }) !== null;
+
+test("Tributes that count as two make the number, and are only then given a total", () => {
+  const prompt = { type: M.SELECT_TRIBUTE, min: 2, max: 2 };
+  const plain = ask({ ...prompt, selects: cards("release_param", [1, 1]) });
+  assert.equal(plain.question.total, null);
+  assert.ok(!taken(plain, "card:0"));
+  assert.ok(taken(plain, "card:0", "card:1"));
+  const twice = ask({ ...prompt, selects: cards("release_param", [1, 2]) });
+  assert.equal(twice.question.total.need, 2);
+  assert.ok(!taken(twice, "card:0"));
+  assert.ok(taken(twice, "card:1"));
+});
+
+test("Levels must make the total, with either number of a card that has two", () => {
+  const exact = ask({
+    ...{ type: M.SELECT_SUM, amount: 8, min: 1, max: 3 },
+    selects_must: cards("amount", [2]),
+    // The last counts as 1 or as 4.
+    selects: cards("amount", [3, 2, (4 << 16) | 1]),
+  });
+  assert.equal(exact.question.total.need, 6);
+  assert.deepEqual(exact.question.total.values["card:2"], [1, 4]);
+  assert.ok(taken(exact, "card:0", "card:1", "card:2"));
+  assert.ok(taken(exact, "card:1", "card:2"));
+  assert.ok(!taken(exact, "card:0", "card:2"));
+
+  const least = ask({
+    ...{ type: M.SELECT_SUM, amount: 6, min: 0, max: 0, selects_must: [] },
+    selects: cards("amount", [4, 3, 6]),
+  });
+  assert.ok(taken(least, "card:0", "card:1"));
+  assert.ok(taken(least, "card:2"));
+  // With one to spare.
+  assert.ok(!taken(least, "card:0", "card:2"));
+});
+
+test("an order is given back as each card's place in it", () => {
+  const asked = ask({ type: M.SORT_CARD, cards: cards("n", [0, 0, 0]) });
+  assert.equal(asked.question.ordered, true);
+  const { counters } = asked.read({ ids: ["card:2", "card:0", "card:1"] });
+  assert.deepEqual(
+    new Uint8Array(new Uint16Array(counters).buffer),
+    new Uint8Array([1, 2, 0, 0]),
+  );
+});
+
+test("counters are taken by naming a card once for each", () => {
+  const asked = ask({
+    ...{ type: M.SELECT_COUNTER, count: 3 },
+    cards: cards("count", [2, 1]),
+  });
+  assert.deepEqual(
+    asked.question.choices.map(({ max }) => max),
+    [2, 1],
+  );
+  assert.ok(taken(asked, "card:0", "card:1", "card:0"));
+  assert.ok(!taken(asked, "card:1", "card:1", "card:0"));
+  assert.ok(!taken(asked, "card:0", "card:0"));
+});
+
+test("a zone that both seats share is offered once", () => {
+  const free = ~((1 << 5) | (1 << 6) | (1 << 21) | (1 << 22));
+  const { question } = ask({
+    ...{ type: M.SELECT_PLACE, count: 1, field_mask: free },
+  });
+  assert.deepEqual(
+    question.choices.map(({ place }) => [place.zone, place.slot]),
+    [
+      ["emz", 0],
+      ["emz", 1],
+    ],
+  );
+});
+
+test("words are a card's, or the engine's own under the code 0, and a yes-or-no has those of what it asks", () => {
+  const prompt = { type: M.SELECT_OPTION, options: [1190n, 1191n, 0n] };
+  const { question } = ask(prompt);
+  assert.deepEqual(
+    question.choices.map(({ value }) => value),
+    [{ code: 0, text: 1190 }, { code: 0, text: 1191 }, null],
+  );
+  assert.equal(question.effect, null);
+  const own = (7n << 20n) | 3n;
+  const offer = { ...cards("n", [0])[0], description: own };
+  assert.deepEqual(ask({ type: M.SELECT_EFFECTYN, ...offer }).question.effect, {
+    code: 7,
+    text: 3,
+  });
+  assert.deepEqual(
+    ask({ type: M.SELECT_YESNO, description: 210n }).question.effect,
+    { code: 0, text: 210 },
+  );
+});
+
+test("what a move does is told from where its card is and what it is", () => {
+  const facts = new Map([
+    [1, TYPE.MONSTER | TYPE.PENDULUM],
+    [2, TYPE.MONSTER | TYPE.LINK],
+    [3, TYPE.SPELL],
+  ]);
+  const where = (code, location, description) => ({
+    ...{ code, controller: 0, location, sequence: 0, description },
+  });
+  const { question } = ask(
+    {
+      type: M.SELECT_IDLECMD,
+      summons: [],
+      special_summons: [
+        ...[where(1, L.SZONE), where(2, L.EXTRA), where(1, L.HAND)],
+      ],
+      ...{ pos_changes: [], monster_sets: [], spell_sets: [] },
+      activates: [
+        ...[where(1, L.HAND, 1160n), where(1, L.HAND, (1n << 20n) | 2n)],
+        ...[where(3, L.HAND, 0n), where(3, L.SZONE, 0n)],
+      ],
+      ...{ to_bp: true, to_ep: true },
+    },
+    { factsOf: (code) => ({ data: { type: facts.get(code) } }) },
+  );
+  assert.deepEqual(
+    question.moves.map((move) => move.do),
+    [
+      ...["pendulum-summon", "link-summon", "special-summon"],
+      ...["activate", "activate-effect", "activate", "activate-effect"],
+    ],
+  );
+  assert.deepEqual(question.moves[4].effect, { code: 1, text: 2 });
+});
+
+test("a card may be named when the engine's rule holds for it", () => {
+  const card = {
+    ...{ code: 100, alias: 0, setcodes: [0x1019], race: 8192n },
+    ...{ type: TYPE.MONSTER, attribute: ATTRIBUTE.DARK },
+  };
+  const may = (rule, more) => allows(rule, { ...card, ...more });
+  assert.ok(may([BigInt(TYPE.MONSTER), O.ISTYPE]));
+  assert.ok(!may([BigInt(TYPE.SPELL), O.ISTYPE]));
+  assert.ok(may([0x19n, O.ISSETCARD]));
+  assert.ok(!may([0x2019n, O.ISSETCARD]));
+  assert.ok(may([100n, O.ISCODE, 5n, O.ISCODE, O.OR]));
+  assert.ok(!may([100n, O.ISCODE, O.NOT]));
+  // An attribute is held against the card's own, not against its number.
+  assert.ok(may([BigInt(ATTRIBUTE.DARK), O.ISATTRIBUTE]));
+  assert.ok(!may([BigInt(ATTRIBUTE.FIRE), O.ISATTRIBUTE]));
+
+  const any = [BigInt(TYPE.MONSTER), O.ISTYPE];
+  assert.ok(!may(any, { alias: 7 }));
+  assert.ok(may([...any, O.ALLOW_ALIASES], { alias: 7 }));
+  const token = { type: TYPE.MONSTER | TYPE.TOKEN };
+  assert.ok(!may(any, token));
+  assert.ok(may([...any, O.ALLOW_TOKENS], token));
+});

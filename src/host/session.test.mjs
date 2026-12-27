@@ -1,0 +1,261 @@
+// A game on messages recorded from the engine, given back by a false one, so that nothing has to be fetched.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { LOCATION as L, MESSAGE as M, PROCESS } from "../engine/numbers.mjs";
+import { createBook } from "./book.mjs";
+import { openSession } from "./session.mjs";
+
+const [SCALE, SCALE_ART, MONSTER, HANDTRAP] = [17390179, 5, 14898066, 14558127];
+const at = (code, location, sequence, position = 10) => ({
+  ...{ code, controller: 0, location, sequence, position },
+});
+const board = (more) => ({
+  ...{ type: M.SELECT_IDLECMD, player: 0, summons: [], special_summons: [] },
+  ...{ pos_changes: [], monster_sets: [], spell_sets: [], activates: [] },
+  ...{ to_bp: false, to_ep: true, ...more },
+});
+const HINT = { type: M.HINT, hint_type: 3, player: 0 };
+/** Everything but the first and the last Spell & Trap Zone. */
+const SCALE_ZONES = 4294962943;
+
+/** What the engine says after each run of answers, by those answers. */
+const SAID = {
+  "": [
+    board({
+      special_summons: [at(MONSTER, L.HAND, 1)],
+      activates: [{ ...at(SCALE, L.HAND, 0), description: 1160n }],
+    }),
+  ],
+  // Placing a Scale: the card, then its zone, and only then the chain link.
+  place: [
+    { ...HINT, hint: BigInt(SCALE) },
+    { type: M.SELECT_PLACE, player: 0, count: 1, field_mask: SCALE_ZONES },
+  ],
+  "place zone": [
+    { type: M.CHAINING, ...at(SCALE, L.SZONE, 0, 5), chain_size: 1 },
+    { type: M.CHAIN_SOLVING, chain_size: 1 },
+    { type: M.CHAIN_END },
+    {
+      ...{ type: M.SELECT_EFFECTYN, player: 0, description: 221n },
+      ...at(HANDTRAP, L.HAND, 2),
+    },
+  ],
+  "place zone yes": [
+    { type: M.CHAINING, ...at(HANDTRAP, L.HAND, 2), chain_size: 1 },
+    { type: M.SELECT_POSITION, player: 0, code: MONSTER, positions: 5 },
+  ],
+  "place zone no": [board()],
+  // A Summon that is paid for with a card in the hand or one in the GY.
+  special: [
+    { ...HINT, hint: 504n },
+    {
+      ...{ type: M.SELECT_CARD, player: 0, can_cancel: false, min: 1, max: 1 },
+      selects: [at(SCALE, L.HAND, 0), at(MONSTER, L.GRAVE, 0, 5)],
+    },
+  ],
+};
+const nameOf = (response) => {
+  if (response.action === 5) return "place";
+  if (response.action === 1) return "special";
+  if (response.places) return "zone";
+  return response.yes ? "yes" : "no";
+};
+
+function falseCore() {
+  const duels = new Map();
+  let count = 0;
+  return {
+    createDuel() {
+      duels.set((count += 1), { path: [], told: false });
+      return count;
+    },
+    destroyDuel: (duel) => duels.delete(duel),
+    open: () => duels.size,
+    loadScript: () => true,
+    duelNewCard() {},
+    startDuel() {},
+    duelSetResponse(duel, response) {
+      duels.get(duel).path.push(nameOf(response));
+    },
+    duelProcess: () => PROCESS.WAITING,
+    duelGetMessage: (duel) => SAID[duels.get(duel).path.join(" ")],
+    duelQueryField: () => ({ players: [{ lp: 8000 }, { lp: 8000 }] }),
+    duelQueryLocation: () => [],
+  };
+}
+
+const HAND = [
+  { id: "scale", code: SCALE_ART },
+  { id: "monster", code: MONSTER },
+  { id: "trap", code: HANDTRAP },
+];
+const setup = {
+  seed: "1".repeat(64),
+  sees: [0, 1],
+  seats: [
+    { hand: HAND, deck: [], extra: [] },
+    { hand: [], deck: [], extra: [] },
+  ],
+};
+/** A reader for cards that never move: the hand, and one card in the GY. */
+function stillReader() {
+  const cards = [
+    ...HAND.map((card, order) => ({
+      ...card,
+      place: { zone: "hand", seat: 0, slot: 0, order, host: null },
+    })),
+    {
+      ...{ id: "sent", code: MONSTER },
+      place: { zone: "gy", seat: 0, slot: 0, order: 0, host: null },
+    },
+  ];
+  return {
+    take: () => ({
+      events: [],
+      board: {
+        turn: 1,
+        seat: 0,
+        phase: "main1",
+        lp: [8000, 8000],
+        cards,
+        chain: [],
+      },
+      find: ({ location, sequence }) =>
+        cards.filter(
+          ({ place }) => place.zone === (location === L.GRAVE ? "gy" : "hand"),
+        )[sequence] ?? null,
+    }),
+  };
+}
+
+async function openGame(core = falseCore()) {
+  const files = {
+    card: async (code) => ({
+      hash: `${code}`,
+      card: {
+        facts: { code: code === SCALE_ART ? SCALE : code, type: 1 },
+        ...{ script: null, tokens: [], cant: null },
+      },
+    }),
+  };
+  const scripts = { "constant.lua": "", "utility.lua": "" };
+  const book = createBook({ files, scripts, shared: "shared" });
+  await book.fetch(HAND.map(({ code }) => code));
+  return openSession({ core, book, setup, createReader: stillReader });
+}
+/** All of what is done in parts, and what it came to. */
+async function whole(work) {
+  for (;;) {
+    const { done, value } = await work.part();
+    if (done) return value;
+  }
+}
+const answer = (...ids) => ({ t: "answer", ids });
+
+test("two answers that make one move begin one step, and a link of its own begins another", async () => {
+  const game = await openGame();
+  await game.do(answer("activate:0"));
+  await game.do(answer("zone:0:8:0"));
+  assert.equal(game.view().step, 1);
+  await game.do(answer("yes"));
+  const { groups, step } = game.view();
+  assert.equal(step, 2);
+  assert.deepEqual(groups[0].by, {
+    ...{ seat: 0, auto: false, do: "activate-effect", card: "trap" },
+  });
+  await game.do({ t: "go", step: 0 });
+  await game.do({ t: "redo" });
+  assert.deepEqual(
+    game
+      .view()
+      .groups.map(({ answer: number, step: of, begins, by }) => [
+        ...[number, of, begins, by.do],
+      ]),
+    [
+      [1, 1, true, "activate"],
+      [2, 1, false, null],
+    ],
+  );
+});
+
+test("saying no to an effect begins nothing", async () => {
+  const game = await openGame();
+  for (const id of ["activate:0", "zone:0:8:0", "no"])
+    await game.do(answer(id));
+  assert.equal(game.view().step, 1);
+});
+
+test("a yes-or-no names its card, and a position the monster that takes it", async () => {
+  const game = await openGame();
+  await game.do(answer("activate:0"));
+  assert.equal(game.view().question.card, "scale");
+  await game.do(answer("zone:0:8:0"));
+  const { question } = game.view();
+  assert.deepEqual(
+    [question.as, question.card, question.code],
+    ["yes-no", "trap", HANDTRAP],
+  );
+  await game.do(answer("yes"));
+  const { question: position } = game.view();
+  assert.deepEqual(
+    [position.as, position.card, position.code],
+    ["position", "trap", MONSTER],
+  );
+});
+
+test("looking ahead gives the choices of the question that follows, cards in piles too", async () => {
+  const core = falseCore();
+  const game = await openGame(core);
+  for (const { id } of game.view().question.moves) {
+    const view = game.view();
+    const choices = await whole(game.look(id));
+    assert.deepEqual(game.view(), view);
+    await game.do(answer(id));
+    assert.deepEqual(choices, game.view().question.choices);
+    await game.do({ t: "back" });
+  }
+  const paid = await whole(game.look("special:0"));
+  assert.deepEqual(
+    paid.map(({ card, code, place }) => [card, code, place.zone]),
+    [
+      ["scale", SCALE_ART, "hand"],
+      ["sent", MONSTER, "gy"],
+    ],
+  );
+  game.close();
+  assert.equal(core.open(), 0);
+});
+
+test("a change may come after any part of looking ahead, and leaves nothing open", async () => {
+  for (let parts = 1, done = false; !done; parts += 1) {
+    const core = falseCore();
+    const game = await openGame(core);
+    const look = game.look("special:0");
+    for (let count = 0; count < parts && !done; count += 1)
+      ({ done } = await look.part());
+    await game.do(answer("activate:0"));
+    look.close();
+    await game.do({ t: "back" });
+    assert.equal(game.view().question.kind, "open");
+    assert.equal((await whole(game.look("special:0"))).length, 2);
+    game.close();
+    assert.equal(core.open(), 0);
+    if (done) assert.ok(parts > 5, `only ${parts} parts`);
+  }
+});
+
+test("what isn't offered is refused, and the game is as it was", async () => {
+  const game = await openGame();
+  await game.do(answer("activate:0"));
+  const { board: before, question } = game.view();
+  for (const change of [
+    ...[answer("zone:0:8:1"), answer(), answer("zone:0:8:0", "zone:0:8:0")],
+    ...[{ t: "answer", code: MONSTER }, { t: "redo" }, { t: "go", step: 9 }],
+    { t: "pass", on: true },
+  ]) {
+    await assert.rejects(game.do(change), { name: "Refused" });
+    assert.deepEqual(game.view().board, before);
+    assert.deepEqual(game.view().question, question);
+  }
+  await game.do(answer("zone:0:8:0"));
+});

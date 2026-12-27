@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1"
+    />
+    <title>Rules engine example</title>
+    <link
+      rel="icon"
+      href="data:,"
+    />
+    <style>
+      body {
+        font: 1rem/1.4 system-ui;
+        margin: 1rem;
+      }
+      main {
+        display: grid;
+        gap: 1rem;
+        grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+      }
+      button {
+        font: inherit;
+        margin: 0.15rem;
+      }
+      pre {
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <form
+      id="start"
+      inert
+    >
+      <label
+        >Decks
+        <select name="pair"></select
+      ></label>
+      <label
+        >Seed
+        <input
+          name="seed"
+          value="1"
+      /></label>
+      <button>New game</button>
+      <button
+        type="button"
+        data-act="back"
+      >
+        Back
+      </button>
+      <button
+        type="button"
+        data-act="undo"
+      >
+        Undo
+      </button>
+      <button
+        type="button"
+        data-act="redo"
+      >
+        Redo
+      </button>
+      <label
+        ><input
+          type="checkbox"
+          name="on"
+          checked
+        />
+        Opponent answers</label
+      >
+    </form>
+    <p
+      id="error"
+      role="alert"
+    ></p>
+    <main>
+      <section>
+        <h1>Question</h1>
+        <p id="asked"></p>
+        <div id="choices"></div>
+      </section>
+      <section>
+        <h1>Board</h1>
+        <pre id="board"></pre>
+      </section>
+      <section>
+        <h1>Events</h1>
+        <pre id="events"></pre>
+      </section>
+    </main>
+    <script
+      type="module"
+      src="/example/main.mjs"
+    ></script>
+  </body>
+</html>

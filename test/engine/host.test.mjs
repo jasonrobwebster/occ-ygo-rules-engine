@@ -1,0 +1,612 @@
+// The host with the real engine and the built data, through messages alone.
+//   npm run test:engine    after `npm run fetch` and `npm run build`
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import * as ocg from "../../dist/fetched/ocgcore-wasm/dist/index.js";
+import { startCore } from "../../src/engine/core.mjs";
+import * as numbers from "../../src/engine/numbers.mjs";
+import { createHost } from "../../src/host/index.mjs";
+import { wrongInReply } from "../../src/messages/index.mjs";
+import { codeNamed, deckCodes } from "../decks/index.mjs";
+
+const OUT = new URL("../../dist/out/", import.meta.url);
+const WASM = readFileSync(
+  new URL(
+    "../../dist/fetched/ocgcore-wasm/lib/ocgcore.sync.wasm",
+    import.meta.url,
+  ),
+);
+const RELEASE = JSON.parse(readFileSync(new URL("release.json", OUT))).release;
+const PROGRAM = `worker.${"0".repeat(64)}.js`;
+const LISTS = ["hand", "deck", "extra"];
+
+const hashOf = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const read = (name) => {
+  try {
+    return readFileSync(new URL(name, OUT));
+  } catch {
+    return null;
+  }
+};
+const readJson = (name) => JSON.parse(read(name));
+
+// ------------------------------------------------------------- an app
+
+/** An app that knows the messages and nothing else. It keeps its list of events by the written rule. */
+function openApp({
+  load = read,
+  release = RELEASE,
+  core = (started) => started,
+} = {}) {
+  const loaded = [];
+  const inbox = [];
+  const app = { state: null, list: [], inbox, loaded };
+  const host = createHost({
+    startCore: async () => core(await startCore(WASM)),
+    program: PROGRAM,
+    load: async (name) => {
+      loaded.push(name);
+      return load(name);
+    },
+    send({ say }) {
+      if (say === undefined) return;
+      assert.equal(wrongInReply(say), null);
+      inbox.push(say);
+      if (say.t !== "state") return;
+      app.list = [
+        ...app.list.filter(({ answer }) => answer <= say.base),
+        ...say.groups,
+      ];
+      app.state = say;
+    },
+  });
+  let id = 0;
+  /** What came back for one message, the last of it first. */
+  app.all = async (message) => {
+    id += 1;
+    await host.take({ id, ...message });
+    return inbox.filter(({ re }) => re === id).reverse();
+  };
+  app.ask = async (message) => (await app.all(message))[0];
+  /** The same about the game now. */
+  app.do = (t, more) =>
+    app.ask({ t, game: app.state.game, n: app.state.n, ...more });
+  app.open = async (more) => {
+    await app.ask({ t: "hello", v: 1, release });
+    return app.ask({ t: "open", game: "a game", ...more });
+  };
+  app.close = () => host.close();
+  return app;
+}
+
+/** A set-up from lists of names. What a list doesn't have is filled up, so that nobody runs out of cards. */
+const FILL = Array(20).fill("Vorse Raider");
+function setUp({ mine = {}, theirs = {}, sees = [0, 1], seed = "1" }) {
+  const seat = ({ hand = [], deck = [], extra = [] }, who) =>
+    Object.fromEntries(
+      Object.entries({ hand, deck: [...deck, ...FILL], extra }).map(
+        ([zone, names]) => [
+          zone,
+          names.map((name, at) => ({
+            id: `${who} ${zone} ${at}`,
+            code: typeof name === "number" ? name : codeNamed(name),
+          })),
+        ],
+      ),
+    );
+  return {
+    ...{ seed: seed.repeat(64).slice(0, 64), sees },
+    seats: [seat(mine, "me"), seat(theirs, "you")],
+  };
+}
+/** Two whole decks, five cards in each hand. */
+function twoDecks(one, other, sees) {
+  const [mine, theirs] = [one, other].map((id) => {
+    const { main, extra } = deckCodes(id);
+    // Every seventh card, round and round: spread out, and the same each time.
+    const mixed = main.map((_, at) => main[(at * 7) % main.length]);
+    return { hand: mixed.slice(0, 5), deck: mixed.slice(5), extra };
+  });
+  return setUp({ mine, theirs, sees });
+}
+
+const cardOf = (state, id) => state.board.cards.find((card) => card.id === id);
+const move = (state, what, id) => {
+  const found = state.question.moves?.find(
+    (one) => one.do === what && one.card === id,
+  );
+  assert.ok(
+    found,
+    `${what} of ${id} isn't offered: ${JSON.stringify(state.question)}`,
+  );
+  return found.id;
+};
+const places = ({ board }, id) => {
+  const { zone, seat, slot, order } = cardOf({ board }, id).place;
+  return [zone, seat, slot, order];
+};
+
+/** An answer to any question, chosen by a number that goes up. */
+function anyAnswer({ question }, turn) {
+  const { kind } = question;
+  if (kind === "open") {
+    const all = [...question.moves, ...question.phases];
+    return { ids: [all[turn % all.length].id] };
+  }
+  if (kind === "respond")
+    return question.pass
+      ? { ids: ["pass"] }
+      : { ids: [question.moves[turn % question.moves.length].id] };
+  if (kind === "name") return { code: codeNamed("Dark Hole") };
+  const { choices } = question;
+  const count = question.count ?? question.need ?? Math.max(question.min, 1);
+  return {
+    ids: Array.from(
+      { length: count },
+      (_, at) => choices[(turn + at) % choices.length].id,
+    ),
+  };
+}
+/** Plays on, and gives the answers that were taken. */
+async function playOn(app, count) {
+  const given = [];
+  for (let turn = 0; given.length < count && turn < count * 20; turn += 1) {
+    if (app.state.question.kind === "over") break;
+    const answer = anyAnswer(app.state, turn);
+    const reply = await app.do("answer", answer);
+    if (reply.t === "state") given.push(answer);
+    else assert.equal(reply.why, "refused");
+  }
+  return given;
+}
+
+// ------------------------------------------------------------- the engine's numbers
+
+test("the numbers written out are the package's own", () => {
+  const theirs = {
+    ...{ MESSAGE: ocg.OcgMessageType, LOCATION: ocg.OcgLocation },
+    ...{ POSITION: ocg.OcgPosition, TYPE: ocg.OcgType, RACE: ocg.OcgRace },
+    ...{ ATTRIBUTE: ocg.OcgAttribute, PHASE: ocg.OcgPhase },
+    ...{ QUERY: ocg.OcgQueryFlags, HINT: ocg.OcgHintType },
+    ...{ RESPONSE: ocg.OcgResponseType, OPCODE: ocg.OcgOpCode },
+    ...{ IDLE: ocg.SelectIdleCMDAction, BATTLE: ocg.SelectBattleCMDAction },
+    ...{ PROCESS: ocg.OcgProcessResult, LOG: ocg.OcgLogType },
+    ...{ RPS: ocg.OcgRPS, DUEL_MODE: ocg.OcgDuelMode },
+  };
+  assert.deepEqual(Object.keys(numbers).sort(), Object.keys(theirs).sort());
+  for (const [table, ours] of Object.entries(numbers))
+    for (const [name, number] of Object.entries(ours))
+      assert.equal(number, theirs[table][name], `${table}.${name}`);
+});
+
+// ------------------------------------------------------------- opening a game
+
+test("a game opens with the app's cards, handles and order, and plays the same each time", async () => {
+  const setup = twoDecks("snake-eye", "monarchs");
+  const [one, other] = [openApp(), openApp()];
+  const { board } = await one.open({ setup });
+  for (const [seat, piles] of setup.seats.entries())
+    for (const zone of LISTS)
+      assert.deepEqual(
+        board.cards
+          .filter(({ place }) => place.zone === zone && place.seat === seat)
+          .sort((a, b) => a.place.order - b.place.order)
+          .map(({ id, code }) => ({ id, code })),
+        piles[zone],
+        `${zone} of seat ${seat}`,
+      );
+  assert.equal(
+    board.cards.length,
+    setup.seats.flatMap((piles) => LISTS.flatMap((zone) => piles[zone])).length,
+  );
+
+  const given = await playOn(one, 40);
+  assert.ok(given.length > 10);
+  await other.open({ setup });
+  for (const answer of given) await other.do("answer", answer);
+  assert.deepEqual(other.state.board, one.state.board);
+  assert.deepEqual(other.list, one.list);
+  one.close();
+  other.close();
+});
+
+test("cards that can't be played are named, and no game starts", async () => {
+  const [unscripted, unread, unknown] = [
+    codeNamed("Red-Eyes Darkness Metal Dragon"),
+    codeNamed("Power Capsule"),
+    4_000_000_001,
+  ];
+  const app = openApp();
+  await app.ask({ t: "hello", v: 1, release: RELEASE });
+  const codes = [unscripted, unread, unknown, codeNamed("Dark Hole")];
+  const { cant } = await app.ask({ t: "check", codes });
+  assert.deepEqual(
+    cant.map(({ why }) => why),
+    ["no-script", "token", "unknown"],
+  );
+  const mine = { hand: codes };
+  const error = await app.ask({
+    ...{ t: "open", game: "a game", setup: setUp({ mine }) },
+  });
+  assert.equal(error.why, "cards");
+  assert.deepEqual(error.cant, cant);
+  assert.equal(app.state, null);
+  app.close();
+});
+
+// ------------------------------------------------------------- hidden cards
+
+test("a listener who sees one seat is told nothing of the other's hidden cards", async () => {
+  const setup = twoDecks("endymion", "snake-eye", [0]);
+  const app = openApp();
+  await app.open({ setup });
+  await app.do("respond", { on: false });
+  const theirs = new Set(
+    LISTS.flatMap((zone) => setup.seats[1][zone].map(({ id }) => id)),
+  );
+  /** Handles of what was out of sight on the last board. */
+  let before = new Set();
+  let hiddenSeen = 0;
+  const check = () => {
+    const { board, kept, question } = app.state;
+    assert.equal(kept, null);
+    const hidden = board.cards.filter(({ code }) => code === null);
+    for (const { id, place, up } of board.cards) {
+      const seen =
+        ["gy", "under"].includes(place.zone) ||
+        (up && place.zone !== "deck") ||
+        (place.seat === 0 && place.zone !== "deck");
+      const shown = !id.startsWith("~hidden");
+      if (seen) assert.ok(shown, `${id} is in sight`);
+      if (!seen && shown)
+        // Only a card that was just shown, or is a link of the chain, keeps its name out of sight.
+        assert.ok(
+          app.state.groups.some(({ events }) =>
+            events.some(({ t }) => t === "reveal" || t === "activate"),
+          ) || board.chain.some((link) => link.id === id),
+        );
+    }
+    for (const { id } of hidden) assert.ok(!before.has(id), "a handle held on");
+    before = new Set(hidden.map(({ id }) => id));
+    hiddenSeen += hidden.length;
+    if (question.seat === 1 && question.kind !== "over")
+      assert.deepEqual(question, {
+        ...{ kind: "waiting", seat: 1, card: null, why: null },
+      });
+  };
+  check();
+  for (let turn = 0; turn < 60; turn += 1) {
+    if (["waiting", "over"].includes(app.state.question.kind)) break;
+    await app.do("answer", anyAnswer(app.state, turn));
+    check();
+  }
+  // Turn 2 is the other seat's, which this app can't play.
+  while (!["waiting", "over"].includes(app.state.question.kind)) {
+    const { question } = app.state;
+    await app.do(
+      "answer",
+      question.kind === "open" ? { ids: ["end"] } : anyAnswer(app.state, 0),
+    );
+    check();
+  }
+  assert.equal(app.state.question.kind, "waiting");
+  assert.equal((await app.do("answer", { ids: ["end"] })).why, "refused");
+  assert.ok(hiddenSeen > 0);
+  // Nothing of theirs has left its hand, Deck or Extra Deck unseen, so none of its handles was ever said.
+  const said = JSON.stringify(app.inbox);
+  const shown = new Set(
+    app.list.flatMap(({ events }) => JSON.stringify(events)),
+  );
+  for (const id of theirs)
+    if (![...shown].some((text) => text.includes(`"${id}"`)))
+      assert.ok(!said.includes(`"${id}"`), id);
+  app.close();
+});
+
+// ------------------------------------------------------------- naming a card
+
+test("any card may be named that the rule allows, and only its file is fetched", async () => {
+  const app = openApp();
+  const mine = { hand: ["Prohibition"] };
+  await app.open({ setup: setUp({ mine }) });
+  const start = app.state;
+  await app.do("answer", { ids: [move(start, "activate", "me hand 0")] });
+  while (app.state.question.kind === "zones")
+    await app.do("answer", { ids: [app.state.question.choices[0].id] });
+  const { question, board } = app.state;
+  assert.equal(question.kind, "name");
+  assert.equal(question.code, codeNamed("Prohibition"));
+
+  // One that doesn't exist, and one whose name is always another card's.
+  for (const code of [4_000_000_001, codeNamed("Harpie Lady 1")]) {
+    assert.equal((await app.do("answer", { code })).why, "refused");
+    assert.deepEqual(app.state.board, board);
+  }
+  assert.equal((await app.do("answer", { ids: ["pass"] })).why, "refused");
+
+  app.loaded.length = 0;
+  const named = codeNamed("Raigeki");
+  assert.equal((await app.do("answer", { code: named })).t, "state");
+  assert.equal(
+    app.loaded.filter((name) => name.startsWith("cards/")).length,
+    1,
+  );
+  assert.ok(app.state.kept.files.cards[named]);
+  assert.equal(
+    app.state.kept.files.cards[codeNamed("Harpie Lady 1")],
+    undefined,
+  );
+
+  const again = openApp();
+  await again.open({ kept: app.state.kept });
+  assert.deepEqual(again.state.board, app.state.board);
+  app.close();
+  again.close();
+});
+
+// ------------------------------------------------------------- back and forth
+
+test("Back, Undo, Redo and going to a step give the boards and events there were", async () => {
+  const setup = twoDecks("snake-eye", "monarchs");
+  const app = openApp();
+  await app.open({ setup });
+  /** What the app had after each answer. */
+  const seen = [{ state: app.state, list: app.list }];
+  for (let turn = 0; seen.length < 40 && turn < 400; turn += 1) {
+    if ((await app.do("answer", anyAnswer(app.state, turn))).t !== "state")
+      continue;
+    seen.push({ state: app.state, list: app.list });
+  }
+  const { steps } = app.state;
+  assert.ok(steps > 5);
+  const same = (words) => {
+    const answer = app.list.at(-1).answer;
+    const then = seen.find(({ list }) => list.at(-1).answer === answer);
+    assert.ok(then, `${words}: there was no such board`);
+    assert.deepEqual(app.state.board, then.state.board, words);
+    assert.deepEqual(app.state.question, then.state.question, words);
+    assert.deepEqual(app.list, then.list, words);
+  };
+
+  for (let step = steps - 1; step >= 0; step -= 1) {
+    await app.do("undo");
+    assert.equal(app.state.step, step);
+    assert.equal(app.state.steps, steps);
+    same(`Undo to step ${step}`);
+  }
+  assert.equal(app.state.can.undo, false);
+  assert.equal((await app.do("undo")).why, "refused");
+  for (let step = 1; step <= steps; step += 1) {
+    await app.do("redo");
+    same(`Redo to step ${step}`);
+  }
+  assert.equal(app.state.can.redo, false);
+  for (const step of [2, steps, 0, 5, 3]) {
+    await app.do("go", { step });
+    assert.equal(app.state.step, step);
+    same(`Going to step ${step}`);
+  }
+  assert.equal((await app.do("go", { step: steps + 1 })).why, "refused");
+
+  // Back takes one pick back, and what came after it is gone.
+  await app.do("go", { step: steps });
+  const picking = seen.findLast(({ state }) => state.can.back);
+  assert.ok(picking);
+  const straight = openApp();
+  await straight.open({
+    kept: { ...app.state.kept, at: picking.list.at(-1).answer },
+  });
+  assert.deepEqual(straight.state.board, picking.state.board);
+  assert.deepEqual(straight.list, picking.list);
+  await straight.do("back");
+  assert.equal(straight.state.can.redo, false);
+  assert.ok(straight.list.length < picking.list.length);
+  const then = seen.find(({ list }) => list.length === straight.list.length);
+  assert.deepEqual(straight.state.board, then.state.board);
+  assert.deepEqual(straight.list, then.list);
+
+  const [stale] = await app.all({
+    ...{ t: "undo", game: "a game", n: app.state.n - 1 },
+  });
+  assert.equal(stale.why, "stale");
+  app.close();
+  straight.close();
+});
+
+test("the other seat is asked, or passes by itself", async () => {
+  // Ash Blossom may answer a card that adds one from the Deck.
+  const setup = setUp({
+    mine: { hand: ["Bonfire", "Bonfire"], deck: ["Snake-Eye Ash"] },
+    theirs: { hand: ["Ash Blossom & Joyous Spring"] },
+  });
+  const app = openApp();
+  await app.open({ setup });
+  const activate = async () => {
+    await app.do("answer", {
+      ids: [
+        app.state.question.moves.find(({ do: what }) => what === "activate").id,
+      ],
+    });
+    while (app.state.question.kind === "zones")
+      await app.do("answer", { ids: [app.state.question.choices[0].id] });
+  };
+  await activate();
+  assert.equal(app.state.question.kind, "respond");
+  assert.equal(app.state.question.seat, 1);
+  assert.equal(app.state.question.link, 1);
+  const asked = app.state;
+
+  await app.do("respond", { on: false });
+  assert.notEqual(app.state.question.seat, 1);
+  assert.ok(app.list.some(({ by }) => by.seat === 1 && by.auto));
+  await app.do("respond", { on: true });
+  await app.do("go", { step: 0 });
+  await activate();
+  assert.deepEqual(app.state.board, asked.board);
+  // Picking the zone for the Spell began nothing, and a chain link of the other seat's does.
+  assert.equal(app.state.steps, 1);
+  await app.do("answer", { ids: [app.state.question.moves[0].id] });
+  assert.equal(app.state.steps, 2);
+  assert.deepEqual(app.list.findLast(({ begins }) => begins).by, {
+    ...{ seat: 1, auto: false, do: "activate-effect", card: "you hand 0" },
+  });
+  await app.do("undo");
+  assert.deepEqual(app.state.board, asked.board);
+
+  await app.do("pass", { on: true });
+  assert.equal(app.state.passing, true);
+  assert.notEqual(app.state.question.seat, 1);
+  while (app.state.question.kind !== "open")
+    await app.do("answer", anyAnswer(app.state, 0));
+  await app.do("answer", { ids: ["end"] });
+  assert.equal(app.state.passing, false);
+  app.close();
+});
+
+// ------------------------------------------------------------- kept games
+
+/** The files as a later refresh leaves them: the old ones, and beside them new ones in which one card has another ATK. */
+function refreshed(code, attack) {
+  const files = new Map();
+  const put = (folder, value) => {
+    const text = JSON.stringify(value);
+    files.set(`${folder}${hashOf(text)}.json`, Buffer.from(text));
+    return hashOf(text);
+  };
+  const release = readJson(`release.${RELEASE}.json`);
+  const part = readJson(`index/${release.index[code % 256]}.json`);
+  const card = readJson(`cards/${part[code]}.json`);
+  const changed = put("cards/", { ...card, facts: { ...card.facts, attack } });
+  const index = [...release.index];
+  index[code % 256] = put("index/", { ...part, [code]: changed });
+  return {
+    changed,
+    release: put("release.", { ...release, index }),
+    load: (name) => files.get(name) ?? read(name),
+  };
+}
+
+test("a kept game opens with its own files, and says what is gone or no longer the same", async () => {
+  const raider = codeNamed("Vorse Raider");
+  const setup = setUp({
+    mine: { hand: ["Vorse Raider", "Dark Hole"] },
+  });
+  const app = openApp();
+  await app.open({ setup });
+  await app.do("answer", {
+    ids: [move(app.state, "normal-summon", "me hand 0")],
+  });
+  while (app.state.question.kind !== "open")
+    await app.do("answer", anyAnswer(app.state, 0));
+  const landed = app.state;
+  const [zone] = places(landed, "me hand 0");
+  assert.equal(zone, "mz");
+  assert.equal(cardOf(landed, "me hand 0").atk, 1900);
+  const { kept } = JSON.parse(JSON.stringify(landed));
+  assert.ok(kept.answers.every(({ sum }) => typeof sum === "string"));
+  app.close();
+
+  const newer = refreshed(raider, 2500);
+  const again = openApp(newer);
+  await again.open({ kept });
+  assert.deepEqual(again.state.board, landed.board);
+  assert.deepEqual(again.state.question, landed.question);
+  assert.deepEqual(again.list, app.list);
+  again.close();
+
+  const { shared, cards } = kept.files;
+  const gone = openApp({
+    load: (name) =>
+      name === `cards/${cards[raider]}.json` ? null : read(name),
+  });
+  const lost = await gone.open({ kept });
+  assert.equal(lost.why, "files");
+  assert.deepEqual(lost.codes, [raider]);
+  assert.equal(gone.state, null);
+  gone.close();
+
+  // The same answers with another ATK: the first board that isn't the same is the one it lands on.
+  const changed = openApp(newer);
+  await changed.ask({ t: "hello", v: 1, release: newer.release });
+  const [state, error] = await changed.all({
+    ...{ t: "open", game: "a game" },
+    kept: {
+      ...kept,
+      files: { shared, cards: { ...cards, [raider]: newer.changed } },
+    },
+  });
+  assert.equal(error.why, "differs");
+  const answer = app.list.find(({ events }) =>
+    events.some(({ t }) => t === "stats"),
+  )?.answer;
+  assert.equal(error.answer, answer);
+  assert.equal(state.t, "state");
+  assert.equal(changed.list.at(-1).answer, answer - 1);
+  assert.equal(state.can.redo, false);
+  changed.close();
+});
+
+test("an engine that breaks costs the one move, and the game goes on with another", async () => {
+  let breaks = false;
+  let started = 0;
+  const app = openApp({
+    core(engine) {
+      started += 1;
+      return new Proxy(engine, {
+        get(from, key) {
+          if (key !== "duelSetResponse" || !breaks) return from[key];
+          breaks = false;
+          throw new Error("unreachable");
+        },
+      });
+    },
+  });
+  await app.open({ setup: setUp({ mine: { hand: ["Vorse Raider"] } }) });
+  const before = app.state;
+  const summon = { ids: [move(before, "normal-summon", "me hand 0")] };
+  breaks = true;
+  const [state, error] = await app.all({
+    ...{ t: "answer", game: before.game, n: before.n, ...summon },
+  });
+  assert.equal(error.why, "engine");
+  assert.equal(started, 2);
+  assert.deepEqual(state.board, before.board);
+  assert.deepEqual(state.question, before.question);
+  assert.equal(app.list.length, before.groups.length);
+  assert.equal((await app.do("answer", summon)).t, "state");
+  app.close();
+});
+
+test("looking ahead gives the choices that then follow, those in piles included", async () => {
+  const setup = setUp({
+    mine: { hand: ["Monster Reborn", "Vorse Raider", "Dark Hole"] },
+    theirs: { hand: ["Dark Hole"] },
+  });
+  const app = openApp();
+  await app.open({ setup });
+  // A monster in the GY to choose.
+  await app.do("answer", {
+    ids: [move(app.state, "normal-summon", "me hand 1")],
+  });
+  while (app.state.question.kind !== "open")
+    await app.do("answer", anyAnswer(app.state, 0));
+  await app.do("answer", { ids: [move(app.state, "activate", "me hand 2")] });
+  while (app.state.question.kind !== "open")
+    await app.do("answer", anyAnswer(app.state, 0));
+  assert.deepEqual(places(app.state, "me hand 1").slice(0, 2), ["gy", 0]);
+
+  for (const { id } of app.state.question.moves) {
+    const now = app.state;
+    const { moves } = await app.do("look", { move: id });
+    await app.do("answer", { ids: [id] });
+    const { question } = app.state;
+    // A move with nothing left to ask is back at an open board.
+    if (question.choices !== undefined)
+      assert.deepEqual(moves[id], question.choices, id);
+    await app.do("undo");
+    assert.deepEqual(app.state.board, now.board);
+  }
+  app.close();
+});
