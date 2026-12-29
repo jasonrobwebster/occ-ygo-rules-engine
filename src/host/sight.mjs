@@ -1,5 +1,6 @@
 // What the listener may see. The game itself knows every card. When the set-up doesn't let the listener see both seats,
 // this takes the numbers and handles of hidden cards out of everything that is sent.
+import { cardsOf } from "../messages/setup.mjs";
 
 const ALWAYS = ["gy", "under"];
 const OWN = ["hand", "extra", "mz", "emz", "st", "fz", "banished"];
@@ -37,6 +38,7 @@ export function createSight(setup) {
       groups: (groups) => groups.map(({ was: _, shown: _s, ...rest }) => rest),
       question: (question) => question,
       choices: (choices) => choices,
+      effect: (effect) => effect,
     };
 
   let count = 0;
@@ -45,13 +47,11 @@ export function createSight(setup) {
 
   const start = () =>
     new Map(
-      setup.seats.flatMap((piles, seat) =>
-        ["hand", "deck", "extra"].flatMap((zone) =>
-          piles[zone].map(({ id }) => [
-            id,
-            { place: { zone, seat }, up: false },
-          ]),
-        ),
+      setup.seats.flatMap((theirs, seat) =>
+        cardsOf(theirs).map(({ id, zone, up }) => [
+          id,
+          { place: { zone, seat }, up },
+        ]),
       ),
     );
   const canSee = (card) =>
@@ -148,6 +148,10 @@ export function createSight(setup) {
     };
   };
 
+  /** An effect of this card. It names the card, so it is told only of one in sight. */
+  const effectFor = (effect, id) =>
+    id !== null && now.known(id) ? effect : null;
+
   return {
     all: false,
     /** `groups` first, since what they showed is still in sight on the board after them. */
@@ -187,8 +191,12 @@ export function createSight(setup) {
       if (question.moves !== undefined) out.moves = question.moves.map(cardIds);
       if (question.choices !== undefined)
         out.choices = question.choices.map(cardIds);
+      if (question.of !== undefined)
+        out.of = effectFor(question.of, question.card);
       return out;
     },
+    /** What a card in the last question would activate, or null when that isn't to be told. */
+    effect: effectFor,
     /** Of a question looked ahead at, on the board last sent. */
     choices: (choices) => choices.map(cardIds),
   };

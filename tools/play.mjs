@@ -12,7 +12,7 @@
 //
 //   --random <count>  how many answers a random player gives after the given ones: 150 for two decks, or else none
 //   --respond on|off  whether the other seat is asked for its responses
-//   --looked          also waits for what each move would ask next, and prints it
+//   --looked          also waits for what each move would ask next and which effect a single trigger is, and prints it
 //   --data <folder>   card files other than dist/out/
 //
 // Each line is { "from": "app" or "program", "message": { ... } }. The same command prints the same lines. It ends with
@@ -23,7 +23,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { dealt, luckOf } from "../example/deal.mjs";
-import { wrongInAsk, wrongInReply } from "../src/messages/index.mjs";
+import { cardsOf, wrongInAsk, wrongInReply } from "../src/messages/index.mjs";
 import { deckCodes, DECKS } from "../test/decks/index.mjs";
 import { MOST_REFUSED, pick } from "../test/player.mjs";
 import { openInNode } from "../test/samples/host.mjs";
@@ -47,9 +47,16 @@ const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 const print = (from, message) =>
   process.stdout.write(`${JSON.stringify({ from, message })}\n`);
 
-/** The moves of the newest board whose next question isn't known yet, and who waits for that. */
+/** How long a trigger's effect is waited for, in milliseconds. It may never be told. */
+const NAMED_MS = 2000;
+
+/** The moves of the newest board whose next question isn't known yet, or its trigger, and who waits for that. */
 let unknown = new Set();
 let allKnown = null;
+const known = (ids) => {
+  for (const id of ids) unknown.delete(id);
+  if (unknown.size === 0) allKnown?.();
+};
 
 const program = await openInNode({
   ...(values.data && { data: path.resolve(values.data) }),
@@ -57,15 +64,16 @@ const program = await openInNode({
     const wrong = wrongInReply(message);
     if (wrong !== null) throw new Error(`Not in the written list: ${wrong}`);
     if (message.t === "state") {
-      const { kind, moves } = message.question;
+      const { kind, moves, trigger } = message.question;
       unknown = new Set(kind === "open" ? moves.map(({ id }) => id) : []);
+      if (kind === "options" && trigger) unknown.add("yes");
     }
-    if (message.t !== "looked") return print("program", message);
+    if (!["looked", "named"].includes(message.t))
+      return print("program", message);
     // When these come depends on this computer's speed, so without --looked they are left out.
     if (!values.looked && message.re === undefined) return;
     print("program", message);
-    for (const id of Object.keys(message.moves)) unknown.delete(id);
-    if (unknown.size === 0) allKnown?.();
+    known(message.t === "named" ? ["yes"] : Object.keys(message.moves));
   },
 });
 
@@ -84,12 +92,15 @@ async function say(more) {
 async function play({ setup, answers, random, luck, respond }) {
   const game = "game";
   let state = await say({ t: "open", game, setup });
-  const codes = setup.seats.flatMap(({ hand, deck, extra }) =>
-    [...hand, ...deck, ...extra].map(({ code }) => code),
-  );
+  const codes = setup.seats.flatMap(cardsOf).map(({ code }) => code);
   const act = async (t, more) => {
-    if (values.looked && unknown.size > 0)
+    if (values.looked && unknown.size > 0) {
+      const late = unknown.has("yes")
+        ? setTimeout(() => known(["yes"]), NAMED_MS)
+        : null;
       await new Promise((done) => (allKnown = done));
+      clearTimeout(late);
+    }
     allKnown = null;
     const reply = await say({ t, game, n: state.n, ...more });
     if (reply.t === "state") state = reply;

@@ -1,8 +1,8 @@
 // Joins the facts file with the card scripts: one file for each card, one of shared scripts, the index and the release.
 // Each is named by its hash. The same input gives the same bytes.
 import { createHash } from "node:crypto";
+import { withoutComments } from "../../src/scripts/lua.mjs";
 import { archetypeFinder, engineFacts } from "./facts.mjs";
-import { withoutComments } from "./lua.mjs";
 import { tokensOf } from "./tokens.mjs";
 
 export const FACTS_FORM = 1;

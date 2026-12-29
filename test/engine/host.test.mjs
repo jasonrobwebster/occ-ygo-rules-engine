@@ -8,7 +8,7 @@ import * as ocg from "../../dist/fetched/ocgcore-wasm/dist/index.js";
 import { startCore } from "../../src/engine/core.mjs";
 import * as numbers from "../../src/engine/numbers.mjs";
 import { createHost } from "../../src/host/index.mjs";
-import { wrongInReply } from "../../src/messages/index.mjs";
+import { VERSION, wrongInReply } from "../../src/messages/index.mjs";
 import { codeNamed, deckCodes } from "../decks/index.mjs";
 
 const OUT = new URL("../../dist/out/", import.meta.url);
@@ -74,7 +74,7 @@ function openApp({
   app.do = (t, more) =>
     app.ask({ t, game: app.state.game, n: app.state.n, ...more });
   app.open = async (more) => {
-    await app.ask({ t: "hello", v: 1, release });
+    await app.ask({ t: "hello", v: VERSION, release });
     return app.ask({ t: "open", game: "a game", ...more });
   };
   app.close = () => host.close();
@@ -219,7 +219,7 @@ test("cards that can't be played are named, and no game starts", async () => {
     4_000_000_001,
   ];
   const app = openApp();
-  await app.ask({ t: "hello", v: 1, release: RELEASE });
+  await app.ask({ t: "hello", v: VERSION, release: RELEASE });
   const codes = [unscripted, unread, unknown, codeNamed("Dark Hole")];
   const { cant } = await app.ask({ t: "check", codes });
   assert.deepEqual(
@@ -465,6 +465,85 @@ test("the other seat is asked, or passes by itself", async () => {
   app.close();
 });
 
+// ------------------------------------------------------------- a trigger
+
+const ASH = { hand: ["Snake-Eye Ash"], deck: ["Snake-Eyes Poplar"] };
+/** A game in which Snake-Eye Ash was just Summoned and its trigger is offered. */
+async function triggered(options, theirs = {}) {
+  const app = openApp(options);
+  await app.open({ setup: setUp({ mine: ASH, theirs }) });
+  await app.do("answer", {
+    ids: [move(app.state, "normal-summon", "me hand 0")],
+  });
+  while (app.state.question.kind === "zones")
+    await app.do("answer", { ids: [app.state.question.choices[0].id] });
+  return app;
+}
+/** Waits for what nobody asked for. Gives undefined when it doesn't come. */
+async function named(app) {
+  const found = () => app.inbox.find(({ t }) => t === "named");
+  for (let tries = 0; !found() && tries < 100; tries += 1)
+    await new Promise((done) => setTimeout(done, 10));
+  return found();
+}
+
+test("a single trigger is told as one, its effect comes after it, and the search says it is inside that effect", async () => {
+  const app = await triggered();
+  const { question, n, can } = app.state;
+  const effect = { code: codeNamed("Snake-Eye Ash"), text: 0 };
+  assert.deepEqual([question.as, question.trigger], ["yes-no", true]);
+  assert.deepEqual([question.card, question.of], ["me hand 0", null]);
+  assert.equal(can.back, true);
+  const { t, ...rest } = await named(app);
+  assert.deepEqual([t, rest], ["named", { game: "a game", n, effect }]);
+
+  const { cards } = await app.ask({
+    ...{ t: "effects", game: "a game", codes: [effect.code, 4_000_000_001] },
+  });
+  assert.deepEqual(
+    cards.map(({ code }) => code),
+    [effect.code],
+  );
+  const facts = cards[0].effects.find(({ text }) => text === effect.text);
+  assert.equal(facts.kind, "trigger");
+  assert.ok(facts.does.includes("to-hand"));
+  assert.deepEqual(app.state.question, question);
+
+  await app.do("answer", { ids: ["yes"] });
+  assert.equal(app.state.question.kind, "cards");
+  assert.deepEqual(app.state.question.of, effect);
+  // The answers are the move, its zone and the yes.
+  const { answers } = app.state.kept;
+  const yes = answers.findIndex(({ ids }) => ids?.[0] === "yes");
+  await app.do("back", { to: yes });
+  assert.deepEqual(app.state.question, question);
+  app.close();
+});
+
+test("a trigger that breaks the engine when it is looked at is named nowhere, and is still asked", async () => {
+  let breaks = 0;
+  const app = await triggered({
+    core: (engine) =>
+      new Proxy(engine, {
+        get: (from, key) =>
+          key !== "duelSetResponse"
+            ? from[key]
+            : (duel, response) => {
+                // The first Yes is the one that is tried, since nobody has answered.
+                if (response.yes && (breaks += 1) === 1)
+                  throw new Error("unreachable");
+                return from[key](duel, response);
+              },
+      }),
+  });
+  const { question } = app.state;
+  assert.equal(await named(app), undefined);
+  assert.equal(breaks, 1);
+  assert.deepEqual(app.state.question, question);
+  assert.equal((await app.do("answer", { ids: ["yes"] })).t, "state");
+  app.close();
+});
+
 // ------------------------------------------------------------- kept games
 
 /**
@@ -535,7 +614,7 @@ test("a kept game opens with its own files, and says what is gone or no longer t
 
   // The same answers with another ATK: the first board that isn't the same is the one it lands on.
   const changed = openApp(newer);
-  await changed.ask({ t: "hello", v: 1, release: newer.release });
+  await changed.ask({ t: "hello", v: VERSION, release: newer.release });
   const [state, error] = await changed.all({
     ...{ t: "open", game: "a game" },
     kept: {

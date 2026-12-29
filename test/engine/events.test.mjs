@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { startCore } from "../../src/engine/core.mjs";
 import { addUp, differences } from "../../src/events/add-up.mjs";
 import { createHost } from "../../src/host/index.mjs";
+import { VERSION } from "../../src/messages/index.mjs";
 import { codeNamed, deckCodes, PAIRS } from "../decks/index.mjs";
 
 const OUT = new URL("../../dist/out/", import.meta.url);
@@ -65,7 +66,7 @@ async function openGame(seats, seed) {
     return reply.t === "state";
   };
   game.close = () => host.close();
-  await ask({ t: "hello", v: 1, release: RELEASE });
+  await ask({ t: "hello", v: VERSION, release: RELEASE });
   await ask({
     ...{ t: "open", game: "g" },
     setup: { seed: seed.repeat(64).slice(0, 64), sees: [0, 1], seats },

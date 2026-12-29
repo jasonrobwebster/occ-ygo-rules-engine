@@ -5,6 +5,7 @@
 // - a card that leaves the field, or is turned face-down, loses its counters and its numbers, and one that leaves the
 //   field is no longer equipped;
 // - a card's `order` closes up when one before it leaves its pile.
+import { cardsOf } from "../messages/setup.mjs";
 import { FIELD, LOCATION, MONSTERS, PILES, zoneOf } from "./numbers.mjs";
 
 const isPile = ({ zone }) => PILES.includes(zone);
@@ -82,16 +83,14 @@ export function createTable(setup, numberOf) {
       Object.assign(card, { atk: null, def: null, level: null });
   }
 
-  setup.seats.forEach((piles, seat) => {
-    for (const zone of ["hand", "deck", "extra"])
-      piles[zone].forEach(({ id, code }, order) => {
-        const number = numberOf(code);
-        if (!codes.has(number)) codes.set(number, code);
-        put(add({ id, code, number, owner: seat }), {
-          ...{ zone, seat, slot: 0, host: null },
-          order,
-        });
-      });
+  setup.seats.forEach((theirs, seat) => {
+    for (const { id, code, zone, slot, order, up, pose } of cardsOf(theirs)) {
+      const number = numberOf(code);
+      if (!codes.has(number)) codes.set(number, code);
+      const card = add({ id, code, number, owner: seat });
+      put(card, { zone, seat, slot, order, host: null });
+      Object.assign(card, { up, pose });
+    }
   });
 
   /** The seat of a card under another is that of the one above. */

@@ -8,25 +8,27 @@ export const withoutComments = (text) =>
     (_, string) => string ?? "",
   );
 
-/** The arguments of each call of a function, as they are written. */
-export function callsOf(text, name) {
-  const calls = [];
-  for (const found of text.matchAll(new RegExp(`\\b${name}\\(`, "g"))) {
-    const parts = [""];
-    let depth = 0;
-    let at = found.index + found[0].length;
-    for (; at < text.length; at += 1) {
-      const letter = text[at];
-      if (")}]".includes(letter)) depth -= 1;
-      if (depth < 0) break;
-      if ("({[".includes(letter)) depth += 1;
-      if (letter === "," && depth === 0) parts.push("");
-      else parts[parts.length - 1] += letter;
-    }
-    calls.push(parts.map((part) => part.trim()));
+/** The arguments that begin at `start`, just after the bracket, as they are written, and where they end. */
+export function argumentsAt(text, start) {
+  const parts = [""];
+  let depth = 0;
+  let at = start;
+  for (; at < text.length; at += 1) {
+    const letter = text[at];
+    if (")}]".includes(letter)) depth -= 1;
+    if (depth < 0) break;
+    if ("({[".includes(letter)) depth += 1;
+    if (letter === "," && depth === 0) parts.push("");
+    else parts[parts.length - 1] += letter;
   }
-  return calls;
+  return { list: parts.map((part) => part.trim()), end: at + 1 };
 }
+
+/** The arguments of each call of a function, as they are written. */
+export const callsOf = (text, name) =>
+  [...text.matchAll(new RegExp(`\\b${name}\\(`, "g"))].map(
+    (found) => argumentsAt(text, found.index + found[0].length).list,
+  );
 
 /** What each name is set to, for names that are set once. */
 export function assignmentsIn(text) {

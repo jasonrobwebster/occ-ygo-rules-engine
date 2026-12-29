@@ -18,6 +18,12 @@ const HINT = { type: M.HINT, hint_type: 3, player: 0 };
 /** Everything but the first and the last Spell & Trap Zone. */
 const SCALE_ZONES = 4294962943;
 
+/** A chance to activate the hand trap. */
+const chance = (count) => ({
+  ...{ type: M.SELECT_CHAIN, player: 0, forced: false, spe_count: count },
+  selects: [{ ...at(HANDTRAP, L.HAND, 2), description: 0n }],
+});
+
 /** What the engine says after each run of answers, by those answers. */
 const SAID = {
   "": [
@@ -41,7 +47,10 @@ const SAID = {
     },
   ],
   "place zone yes": [
-    { type: M.CHAINING, ...at(HANDTRAP, L.HAND, 2), chain_size: 1 },
+    {
+      ...{ type: M.CHAINING, ...at(HANDTRAP, L.HAND, 2), chain_size: 1 },
+      description: (BigInt(HANDTRAP) << 20n) | 1n,
+    },
     { type: M.SELECT_POSITION, player: 0, code: MONSTER, positions: 5 },
   ],
   "place zone no": [board()],
@@ -53,11 +62,18 @@ const SAID = {
       selects: [at(SCALE, L.HAND, 0), at(MONSTER, L.GRAVE, 0, 5)],
     },
   ],
+  // The same card may respond, then triggers, and then may respond again.
+  "special pick": [chance(1)],
+  "special pick pass": [chance(0x7f)],
+  "special pick pass pass": [chance(1)],
+  "special pick pass pass pass": [board()],
 };
 const nameOf = (response) => {
   if (response.action === 5) return "place";
   if (response.action === 1) return "special";
   if (response.places) return "zone";
+  if (response.indicies) return "pick";
+  if (response.index === null) return "pass";
   return response.yes ? "yes" : "no";
 };
 
@@ -242,6 +258,75 @@ test("a change may come after any part of looking ahead, and leaves nothing open
     assert.equal(core.open(), 0);
     if (done) assert.ok(parts > 5, `only ${parts} parts`);
   }
+});
+
+test("a question says which effect it is inside, from the engine's word that it was activated", async () => {
+  const game = await openGame();
+  const inside = () => game.view().question.of;
+  await game.do(answer("activate:0"));
+  assert.deepEqual(inside(), { code: 0, text: 1160 });
+  // The chain is over, and this only offers another.
+  await game.do(answer("zone:0:8:0"));
+  assert.equal(inside(), null);
+  await game.do(answer("yes"));
+  assert.deepEqual(inside(), { code: HANDTRAP, text: 1 });
+});
+
+test("a single trigger's effect is found by looking at Yes, and only there", async () => {
+  const core = falseCore();
+  const game = await openGame(core);
+  await assert.rejects(whole(game.lookAtYes()), { name: "Refused" });
+  for (const id of ["activate:0", "zone:0:8:0"]) await game.do(answer(id));
+  const view = game.view();
+  assert.equal(view.question.trigger, true);
+  assert.deepEqual(await whole(game.lookAtYes()), { code: HANDTRAP, text: 1 });
+  assert.deepEqual(game.view(), view);
+  // An answer may come in the middle of it.
+  const look = game.lookAtYes();
+  await look.part();
+  await game.do(answer("no"));
+  look.close();
+  game.close();
+  assert.equal(core.open(), 0);
+});
+
+test("Pass this turn declines a card's responses, and never its trigger", async () => {
+  const game = await openGame();
+  for (const id of ["special:0", "card:0"]) await game.do(answer(id));
+  await game.do({ t: "pass", on: true });
+  const { question, passing } = game.view();
+  assert.deepEqual([question.trigger, passing], [true, true]);
+  await assert.rejects(game.do({ t: "pass", on: true }), { name: "Refused" });
+  await game.do(answer("pass"));
+  assert.equal(game.view().question.kind, "open");
+  assert.equal(game.view().groups.at(-1).by.auto, true);
+});
+
+test("Back works at a trigger and a response, and can keep any number of answers", async () => {
+  const game = await openGame();
+  await game.do(answer("activate:0"));
+  await game.do(answer("zone:0:8:0"));
+  assert.equal(game.view().can.back, true);
+  await game.do({ t: "back" });
+  assert.equal(game.view().question.kind, "zones");
+  await game.do({ t: "back" });
+
+  for (const id of ["special:0", "card:0", "pass"]) await game.do(answer(id));
+  const before = game.view();
+  assert.equal(before.can.back, true);
+  for (const to of [3, 4, 99]) {
+    await assert.rejects(game.do({ t: "back", to }), { name: "Refused" });
+    assert.deepEqual(game.view().question, before.question);
+    assert.equal(game.kept().answers.length, 3);
+  }
+  await game.do({ t: "back", to: 1 });
+  const { question, can } = game.view();
+  assert.deepEqual([question.kind, question.choices.length], ["cards", 2]);
+  assert.equal(can.redo, false);
+  assert.equal(game.kept().answers.length, 1);
+  await game.do({ t: "back", to: 0 });
+  assert.equal(game.view().question.kind, "open");
+  await assert.rejects(game.do({ t: "back", to: 0 }), { name: "Refused" });
 });
 
 test("what isn't offered is refused, and the game is as it was", async () => {

@@ -5,17 +5,18 @@
 // What it says to the keeper, beside what is for the app:
 //
 //   { say: message, kept }      a message for the app; with a `state`, the kept game when the app itself can't have it
-//   { begin: key or null }      it begins one answer (null), or looks ahead at a move
+//   { begin: key or null }      it begins one answer (null), or looks ahead at a move or at a trigger's Yes
 //   { end: true }               what it began has ended
 //   { fetching: true or false } it waits for files, which isn't time spent in a script
 //   { done: id }                all that this message led to has been said
 import { createReader } from "../events/index.mjs";
 import { createFiles } from "../files/index.mjs";
+import { cardsOf, KEPT_VERSION, VERSION } from "../messages/index.mjs";
+import { effectsOf } from "../scripts/effects.mjs";
 import { createBook } from "./book.mjs";
 import { openSession } from "./session.mjs";
 import { createSight } from "./sight.mjs";
 
-const VERSION = 1;
 /** How many moves' choices go in one message. */
 const TOGETHER = 4;
 /**
@@ -57,8 +58,8 @@ const keyOf = ({ card, do: what, effect }) =>
  * - `startCore(files)` gives a started engine. `files` is createFiles', whose `engine()` has its bytes;
  * - `load(name)` gives a data file's bytes, or null (createFiles), and `engine` is the hash of the engine's own;
  * - `send` takes what is said, as above;
- * - `avoid` lists moves, by the keys `begin` gave, that hung an earlier host while looked ahead at. They are offered
- *   without choices;
+ * - `avoid` lists moves and triggers, by the keys `begin` gave, that hung an earlier host while looked ahead at. A move
+ *   is then offered without choices, and nothing is said of a trigger's effect;
  * - `program` is the worker file's own name, and `log` takes words about a script that has an error.
  */
 export function createHost({
@@ -89,6 +90,8 @@ export function createHost({
   let core = null;
   let game = null;
   let session = null;
+  /** The cards and scripts that the game is played with. */
+  let book = null;
   let sight = null;
   /** The number of the last state, whichever game it was of. */
   let n = 0;
@@ -117,7 +120,8 @@ export function createHost({
   }
 
   /** Opens a session on a new or kept game whose cards are here. */
-  async function start(setup, kept, book) {
+  async function start(setup, kept, given) {
+    book = given;
     core ??= await fetching(() => startCore(files));
     session = await openSession({
       core,
@@ -145,7 +149,7 @@ export function createHost({
     const view = session.view();
     n += 1;
     ({ question } = view);
-    held = { v: VERSION, program, ...session.kept() };
+    held = { v: KEPT_VERSION, program, ...session.kept() };
     const groups = sight.groups(view.groups);
     const board = sight.board(view.board);
     const seen = sight.question(question);
@@ -169,9 +173,12 @@ export function createHost({
 
   // ----------------------------------------------------------- looking ahead
 
-  /** The moves still to try, and the choices found that aren't sent yet. A new object for each state. */
+  /**
+   * The moves still to try, or the single trigger whose effect is still to be found, and the choices found that aren't
+   * sent yet. A new object for each state.
+   */
   let ahead = null;
-  /** What is being looked ahead at and isn't done: `{ move, parts }`, `move` being null for the spare duel. */
+  /** What is being looked ahead at and isn't done: `{ at, parts }`, `at` being a move, a trigger, or null for the spare duel. */
   let trial = null;
 
   function leaveTrial() {
@@ -183,8 +190,8 @@ export function createHost({
   function lookAhead() {
     // It was for the board before.
     leaveTrial();
-    const offered = question.kind === "open" && sight.question(question);
-    const moves = offered?.kind === "open" ? question.moves : [];
+    const { kind } = sight.question(question);
+    const moves = kind === "open" ? question.moves : [];
     const hand = new Set(
       session
         .view()
@@ -196,6 +203,8 @@ export function createHost({
         ...moves.filter(({ card }) => hand.has(card)),
         ...moves.filter(({ card }) => !hand.has(card)),
       ],
+      // Several triggers are moves, which say their effects themselves.
+      trigger: kind === "options" && question.trigger ? question : null,
       found: {},
       ready: {},
       running: false,
@@ -210,14 +219,14 @@ export function createHost({
     mine.ready = {};
   }
 
-  /** Goes on with one trial, the one there was or a new one. True once it is done, with what it found in `value`. */
-  async function tryOn(move, ms) {
-    if (trial?.move !== move) {
+  /**
+   * Goes on with one trial, the one there was or the new one that `begun` gives. `done` is true once it is over, with what
+   * it found in `value`.
+   */
+  async function tryOn(at, begun, ms) {
+    if (trial?.at !== at) {
       leaveTrial();
-      trial = {
-        move,
-        parts: move === null ? session.prepare() : session.look(move.id),
-      };
+      trial = { at, parts: begun() };
     }
     const until = performance.now() + ms;
     try {
@@ -233,24 +242,40 @@ export function createHost({
   }
 
   /**
-   * The choices after one move, or null when they aren't known after `ms` and it is to be asked again. A move that breaks
-   * the engine is left alone afterwards, and costs nothing else.
+   * The same for a move or a trigger, which `key` names to the keeper. What breaks the engine is left alone afterwards,
+   * finds nothing, and costs nothing else.
    */
-  async function choicesAfter(move, ms = Infinity) {
-    const key = keyOf(move);
-    if (avoided.has(key)) return [];
+  async function lookAt(at, key, begun, ms) {
+    const nothing = { done: true, value: null };
+    if (avoided.has(key)) return nothing;
     send({ begin: key });
     try {
-      const { done, value } = await tryOn(move, ms);
-      return done ? sight.choices(value) : null;
+      return await tryOn(at, begun, ms);
     } catch (error) {
-      if (error.name === "FileGone") return [];
+      if (error.name === "FileGone") return nothing;
       avoided.add(key);
       await renew();
-      return [];
+      return nothing;
     } finally {
       send({ end: true });
     }
+  }
+
+  /** The choices after one move, or null when they aren't known after `ms` and it is to be asked again. */
+  async function choicesAfter(move, ms = Infinity) {
+    const begun = () => session.look(move.id);
+    const { done, value } = await lookAt(move, keyOf(move), begun, ms);
+    return done ? sight.choices(value ?? []) : null;
+  }
+
+  /** Says which effect the single trigger is, once a Yes to it has been tried. True when that is over. */
+  async function nameTrigger(trigger) {
+    const key = keyOf({ card: trigger.card, do: "trigger" });
+    const begun = () => session.lookAtYes();
+    const { done, value } = await lookAt(trigger, key, begun, STRETCH_MS);
+    const effect = done ? sight.effect(value, trigger.card) : null;
+    if (effect !== null) say({ t: "named", game, n, effect });
+    return done;
   }
 
   async function run(mine) {
@@ -258,10 +283,15 @@ export function createHost({
     /** One stretch. True when that was all. */
     const step = async () => {
       if (!now()) return true;
+      if (mine.trigger !== null) {
+        if (await nameTrigger(mine.trigger)) mine.trigger = null;
+        return false;
+      }
       const [move] = mine.left;
       if (move === undefined) {
         begin();
-        const { done } = await tryOn(null, STRETCH_MS);
+        const spare = () => session.prepare();
+        const { done } = await tryOn(null, spare, STRETCH_MS);
         send({ end: true });
         return done;
       }
@@ -311,9 +341,9 @@ export function createHost({
     trial = null;
     session = null;
     core = null;
-    const book = await bookFor(held);
-    await book.fetch(Object.keys(held.files.cards).map(Number));
-    await start(held.setup, held, book);
+    const again = await bookFor(held);
+    await again.fetch(Object.keys(held.files.cards).map(Number));
+    await start(held.setup, held, again);
   }
 
   async function open(ask) {
@@ -321,17 +351,15 @@ export function createHost({
     ({ game } = ask);
     const kept = ask.kept ?? null;
     const setup = ask.setup ?? kept.setup;
-    const codes = setup.seats.flatMap(({ hand, deck, extra }) =>
-      [...hand, ...deck, ...extra].map(({ code }) => code),
-    );
-    const book = await bookFor(kept);
-    await book.fetch(
+    const codes = setup.seats.flatMap(cardsOf).map(({ code }) => code);
+    const given = await bookFor(kept);
+    await given.fetch(
       [...codes, ...Object.keys(kept?.files.cards ?? {})].map(Number),
     );
-    const cant = book.cant(codes);
+    const cant = given.cant(codes);
     if (cant.length > 0) return fail(ask, "cards", { cant });
     sight = createSight(setup);
-    await start(setup, kept, book);
+    await start(setup, kept, given);
     const answer = session.differs();
     if (answer !== null) fail(ask, "differs", { answer });
     state(ask);
@@ -357,6 +385,23 @@ export function createHost({
     state(ask);
   }
 
+  /** Facts about cards, from the scripts that this game runs. A card that has none here is left out. */
+  async function effects(ask) {
+    const codes = [...new Set(ask.codes)];
+    try {
+      await book.fetch(codes);
+    } catch (error) {
+      // The ones whose files are there have come.
+      if (error.name !== "FileGone") throw error;
+    }
+    const cards = codes.flatMap((code) => {
+      const found = book.scriptOf(code);
+      if (found === null) return [];
+      return [{ code, effects: effectsOf(found.code, found.script) }];
+    });
+    say({ t: "effects", re: ask.id, cards });
+  }
+
   async function serve(ask) {
     if (ask.t === "hello") {
       release = await files.release(ask.release);
@@ -380,6 +425,8 @@ export function createHost({
       if (known) drop();
       return;
     }
+    // It is about cards and not about a board, so it has no `n`.
+    if (known && ask.t === "effects") return effects(ask);
     if (!known || ask.n !== n) return fail(ask, "stale");
     if (ask.t === "look") return look(ask);
     // One who can't see a question can't answer it either.

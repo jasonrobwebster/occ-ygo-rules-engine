@@ -65,6 +65,43 @@ test("a card is named from when it comes into sight until it goes out of it", ()
   assert.equal(events[4].ids[1], "mine");
 });
 
+test("of the cards in place at the start, only a Set one of the other seat isn't told", () => {
+  const field = [
+    { id: "up", zone: "mz", slot: 0, up: true, pose: "atk" },
+    { id: "set", zone: "st", slot: 0, up: false, pose: null },
+    { id: "sent", zone: "gy", slot: 0, up: true, pose: null },
+  ].map((card) => ({ ...card, code: 100 }));
+  const own = { ...field[1], id: "own" };
+  const [mine, theirs] = setup.seats;
+  const sight = createSight({
+    ...setup,
+    seats: [
+      { ...mine, field: [own] },
+      { ...theirs, field },
+    ],
+  });
+  const ids = ["own", ...field.map(({ id }) => id)];
+  const hidden = [false, false, true, false];
+  // At the opening nothing is known but the set-up itself.
+  const [{ events }] = sight.groups([
+    group([{ t: "target", link: 1, ids }], { answer: 0 }),
+  ]);
+  assert.deepEqual(
+    events[0].ids.map((id) => id.startsWith("~")),
+    hidden,
+  );
+  const { cards } = sight.board(
+    board(
+      card("own", place("st", 0)),
+      ...field.map(({ id, zone, up }) => card(id, place(zone, 1), { up })),
+    ),
+  );
+  assert.deepEqual(
+    cards.filter(({ code }) => code !== null).map(({ id }) => id),
+    ["sent", "up", "own"],
+  );
+});
+
 test("only a card that is shown to the one who listens is named", () => {
   const reveal = { t: "reveal", ids: ["a"] };
   for (const [shown, named] of [
@@ -78,6 +115,34 @@ test("only a card that is shown to the one who listens is named", () => {
     assert.equal(events[0].ids[0] === "a", named, `shown to ${shown}`);
     assert.equal(hiddenOn(sight.board(START)).length, named ? 3 : 4);
   }
+});
+
+test("what a question says of an effect is told only of a card in sight", () => {
+  const sight = createSight(setup);
+  sight.groups([]);
+  sight.board(START);
+  const effect = { code: 100, text: 1 };
+  const cards = { kind: "cards", seat: 0, more: true, of: effect, choices: [] };
+  const respond = { kind: "respond", seat: 0, trigger: true, moves: [] };
+  const why = null;
+  for (const [id, told] of [
+    ["mine", effect],
+    ["theirs", null],
+    ["top", null],
+    [null, null],
+  ]) {
+    assert.deepEqual(sight.question({ ...cards, card: id, why }).of, told);
+    assert.deepEqual(sight.effect(effect, id), told);
+  }
+  // Whether more follows, and that it is a trigger, are told to whoever is asked, and to nobody else.
+  assert.equal(sight.question({ ...cards, card: "mine", why }).more, true);
+  assert.equal(sight.question({ ...respond, card: null, why }).trigger, true);
+  const waited = { kind: "waiting", seat: 1, card: null, why: null };
+  for (const question of [cards, respond])
+    assert.deepEqual(
+      sight.question({ ...question, seat: 1, card: "theirs", why }),
+      waited,
+    );
 });
 
 test("a question for the other seat is only waited for, and one's own names no hidden card", () => {

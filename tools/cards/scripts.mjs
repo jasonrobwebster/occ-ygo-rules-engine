@@ -2,7 +2,7 @@
 // lists, so a newer set of scripts brings its own.
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { valueOf, withoutComments } from "./lua.mjs";
+import { valueOf, withoutComments } from "../../src/scripts/lua.mjs";
 
 const LISTS = [
   "constant.lua",

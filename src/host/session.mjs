@@ -8,6 +8,8 @@ import {
   openInParts,
 } from "../engine/duel.mjs";
 import { HINT, LOCATION as L, MESSAGE as M } from "../engine/numbers.mjs";
+import { effectOf } from "../events/numbers.mjs";
+import { cardsOf } from "../messages/setup.mjs";
 import { Missing } from "./book.mjs";
 import { over, questionOf } from "./questions.mjs";
 import { sumOf } from "./sum.mjs";
@@ -54,16 +56,31 @@ function openLine({ setup, book, duel, createReader, passcodeOf }) {
   /** The card whose move this is, `{ id, code }`, and whether a chain is resolving. */
   let acting = null;
   let resolving = false;
+  /** The effect a question would now be inside, and that of each link of the chain. */
+  let of = null;
+  let linked = [];
   let hint = null;
   let winner = null;
 
   /** Takes in what the engine just said, and works out the next question. */
   function absorb(by) {
     for (const message of duel.messages) {
-      if (message.type === M.CHAIN_SOLVING) resolving = true;
-      else if (message.type === M.CHAIN_END || message.type === M.CHAINING)
+      if (message.type === M.CHAIN_SOLVING) {
+        resolving = true;
+        of = linked[message.chain_size - 1] ?? null;
+      } else if (message.type === M.CHAINING) {
         resolving = false;
-      else if (message.type === M.HINT && message.hint_type === HINT.SELECTMSG)
+        // It comes before the effect's cost and targets are asked for.
+        of = effectOf(message.description, passcodeOf);
+        linked[message.chain_size - 1] = of;
+      } else if (message.type === M.CHAIN_END) {
+        resolving = false;
+        of = null;
+        linked = [];
+      } else if (
+        message.type === M.HINT &&
+        message.hint_type === HINT.SELECTMSG
+      )
         hint = Number(message.hint);
       else if (message.type === M.WIN)
         winner = message.player < 2 ? message.player : null;
@@ -74,7 +91,10 @@ function openLine({ setup, book, duel, createReader, passcodeOf }) {
     book.check();
     ({ find } = taken);
     line.board = taken.board;
-    if (resolving) acting = cardOf(line.board.chain.at(-1)?.id);
+    const newest = cardOf(line.board.chain.at(-1)?.id);
+    if (resolving) acting = newest;
+    // The engine activates some effects with nobody's answer.
+    else if (newest !== null && has(duel.messages, M.CHAINING)) acting = newest;
     line.asked = duel.ended ? over(winner) : line.ask(duel.prompt);
     // A script that had an error did only a part of what it says, or nothing.
     const absent = [...(duel.absent ?? []), ...book.unread(), ...duel.failed];
@@ -110,6 +130,7 @@ function openLine({ setup, book, duel, createReader, passcodeOf }) {
       hint,
       links: line.board.chain.length,
       acting,
+      of,
     });
     book.check();
     return asked;
@@ -125,6 +146,9 @@ function openLine({ setup, book, duel, createReader, passcodeOf }) {
       if (move !== undefined) acting = cardOf(move.card);
       else if (accepted) acting = cardOf(question.card);
       else if (question.kind === "open") acting = null;
+      // An offer's own effect isn't known until the engine says that it was activated.
+      if (move !== undefined || accepted || question.kind === "open")
+        of = move?.effect ?? null;
     }
     // A hint is for the question right after it, and a pick made one card at a time says it once.
     if (duel.prompt.type !== M.SELECT_UNSELECT_CARD) hint = null;
@@ -169,16 +193,11 @@ export async function openSession({
 }) {
   const passcodes = new Map();
   const seats = setup.seats.map((seat) =>
-    Object.fromEntries(
-      ["hand", "deck", "extra"].map((zone) => [
-        zone,
-        seat[zone].map(({ code }) => {
-          const number = book.facts(code).data.code;
-          if (!passcodes.has(number)) passcodes.set(number, code);
-          return number;
-        }),
-      ]),
-    ),
+    cardsOf(seat).map((card) => {
+      const number = book.facts(card.code).data.code;
+      if (!passcodes.has(number)) passcodes.set(number, card.code);
+      return { ...card, code: number };
+    }),
   );
   const passcodeOf = (number) => passcodes.get(number) ?? number;
 
@@ -278,8 +297,10 @@ export async function openSession({
     // On its own turn the person plays the other seat, so there it is asked like anyone.
     if (question.seat === 1 && line.board.seat !== 1 && !responds)
       return decline;
+    // Pass is for responses. A trigger is asked for each time.
     if (
       question.kind === "respond" &&
+      !question.trigger &&
       passing?.turn === line.board.turn &&
       question.moves.every(({ card }) => passing.cards.includes(card))
     )
@@ -335,23 +356,23 @@ export async function openSession({
   const lastByPerson = () =>
     answers.slice(0, at).findLastIndex(({ auto }) => !auto);
   const canBack = () =>
-    ["cards", "zones", "options", "amounts", "name"].includes(
+    ["respond", "cards", "zones", "options", "amounts", "name"].includes(
       line.asked.question.kind,
-    ) &&
-    !line.asked.offer &&
-    lastByPerson() >= 0;
+    ) && lastByPerson() >= 0;
 
   const CHANGES = {
     answer({ ids, code }) {
       give(ids === undefined ? { code } : { ids }, false);
       settle();
     },
-    back() {
-      if (!canBack()) throw new Refused("nothing to take back");
-      const last = lastByPerson();
-      playTo(last);
-      answers = answers.slice(0, last);
+    back({ to = lastByPerson() }) {
+      if (!canBack() || to >= at) throw new Refused("nothing to take back");
+      const wasOwn = answers[to].auto;
+      playTo(to);
+      answers = answers.slice(0, to);
       passing = null;
+      // What the program answers by itself is never left to ask.
+      if (wasOwn) settle();
     },
     undo() {
       const to = beginsBefore(at);
@@ -385,7 +406,7 @@ export async function openSession({
         return;
       }
       const { question, decline } = line.asked;
-      if (question.kind !== "respond" || decline === null)
+      if (question.kind !== "respond" || question.trigger || decline === null)
         throw new Refused("nothing to pass on");
       const { turn } = line.board;
       const covered = passing?.turn === turn ? passing.cards : [];
@@ -454,6 +475,27 @@ export async function openSession({
     playTo(Math.min(kept.at, answers.length));
   }
 
+  /**
+   * Gives one answer on a second duel that is brought to the game as it is, and then what `after(trial)` finds there. In
+   * parts, and only for the game as it is.
+   */
+  const trying = (response, after) =>
+    inParts(function* () {
+      if (response === null) throw new Refused("not offered");
+      yield* readySpare();
+      const trial = newDuel();
+      try {
+        for (const one of answers.slice(0, at)) {
+          answerDuel(trial, one.response);
+          yield;
+        }
+        answerDuel(trial, response);
+        return yield* after(trial);
+      } finally {
+        closeDuel(trial);
+      }
+    });
+
   let base = -1;
   await supplied(() => {
     answers = [];
@@ -512,23 +554,14 @@ export async function openSession({
     prepare: () => inParts(readySpare),
     /**
      * The choices of the question that would follow a move, tried on a second duel. None when a card has moved by then,
-     * as after a cost: that question is asked on a board that isn't this one. In parts, and only for the game as it is.
+     * as after a cost: that question is asked on a board that isn't this one.
      */
     look: (id) =>
-      inParts(function* () {
-        const response =
-          line.asked.question.kind === "open"
-            ? line.asked.read({ ids: [id] })
-            : null;
-        if (response === null) throw new Refused("not offered");
-        yield* readySpare();
-        const trial = newDuel();
-        try {
-          for (const one of answers.slice(0, at)) {
-            answerDuel(trial, one.response);
-            yield;
-          }
-          answerDuel(trial, response);
+      trying(
+        line.asked.question.kind === "open"
+          ? line.asked.read({ ids: [id] })
+          : null,
+        function* (trial) {
           for (;;) {
             yield;
             if (trial.ended || has(trial.messages, M.MOVE)) return [];
@@ -538,10 +571,23 @@ export async function openSession({
             if (ids === null) return question.choices ?? question.moves ?? [];
             answerDuel(trial, read({ ids }));
           }
-        } finally {
-          closeDuel(trial);
-        }
-      }),
+        },
+      ),
+    /**
+     * The effect that a yes to the single trigger now offered would activate, or null when the engine doesn't say. Its
+     * question names the card alone, and the effect is told only once it is activated.
+     */
+    lookAtYes: () =>
+      trying(
+        line.asked.question.trigger === true && line.asked.offer
+          ? line.asked.read({ ids: ["yes"] })
+          : null,
+        function* (trial) {
+          yield;
+          const first = trial.messages.find(({ type }) => type === M.CHAINING);
+          return effectOf(first?.description, passcodeOf);
+        },
+      ),
     /** What brings this game back, but for the program's own version. */
     kept: () => ({
       setup,

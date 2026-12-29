@@ -25,6 +25,9 @@ const cards = (key, values) =>
   values.map((value, sequence) => ({
     ...{ code: 1, controller: 0, location: L.MZONE, sequence, [key]: value },
   }));
+/** A prompt for a test's words, whose big numbers JSON doesn't take. */
+const shown = (prompt) =>
+  Object.entries(prompt).map(([key, value]) => `${key}: ${String(value)}`);
 const taken = (asked, ...ids) => asked.read({ ids }) !== null;
 
 test("Tributes that count as two make the number, and are only then given a total", () => {
@@ -118,6 +121,65 @@ test("words are a card's, or the engine's own under the code 0, and a yes-or-no 
     ask({ type: M.SELECT_YESNO, description: 210n }).question.effect,
     { code: 0, text: 210 },
   );
+});
+
+test("a question is a trigger's only when the engine says so, and else a response", () => {
+  const card = { ...cards("n", [0])[0], description: 0n };
+  const chain = { type: M.SELECT_CHAIN, forced: false, selects: [card] };
+  const offer = { ...card, type: M.SELECT_EFFECTYN };
+  for (const [prompt, trigger] of [
+    [{ ...chain, spe_count: 0x7f }, true],
+    [{ ...chain, spe_count: 0x7f, forced: true }, true],
+    [{ ...chain, spe_count: 0 }, false],
+    [{ ...chain, spe_count: 1 }, false],
+    [{ ...offer, description: 221n }, true],
+    [{ ...offer, description: 0n }, true],
+    // A replacement, and words of the card's own.
+    [{ ...offer, description: 96n }, false],
+    [{ ...offer, description: 1n << 20n }, false],
+    [{ type: M.SELECT_YESNO, description: 221n }, false],
+    [{ type: M.SELECT_OPTION, options: [221n] }, false],
+  ])
+    assert.equal(
+      ask(prompt).question.trigger,
+      trigger,
+      JSON.stringify(shown(prompt)),
+    );
+});
+
+test("cards that are picked one at a time say whether more may follow", () => {
+  const more = (min, max, picked) =>
+    ask({
+      ...{ type: M.SELECT_UNSELECT_CARD, can_finish: false, min, max },
+      select_cards: cards("n", [0, 0]),
+      unselect_cards: cards("n", Array(picked).fill(0)),
+    }).question.more;
+  assert.deepEqual([more(2, 2, 0), more(2, 2, 1)], [true, false]);
+  assert.deepEqual([more(1, 3, 1), more(1, 3, 2)], [true, false]);
+  // The Summons ask with 1 and 1 whatever they need, so it isn't known.
+  assert.deepEqual([more(1, 1, 0), more(1, 1, 2)], [true, true]);
+  const all = { type: M.SELECT_CARD, min: 1, max: 2 };
+  assert.equal(
+    ask({ ...all, selects: cards("n", [0, 0]) }).question.more,
+    false,
+  );
+});
+
+test("a question inside an effect says which, and an offer is inside none", () => {
+  const of = { code: 7, text: 3 };
+  const [card] = cards("count", [1]);
+  for (const [prompt, inside] of [
+    [{ type: M.SELECT_CARD, min: 1, max: 1, selects: [card] }, of],
+    [{ type: M.SELECT_PLACE, count: 1, field_mask: ~1 }, of],
+    [{ type: M.SELECT_COUNTER, count: 1, cards: [card] }, of],
+    [{ type: M.SELECT_OPTION, options: [573n] }, of],
+    [{ type: M.SELECT_YESNO, description: 210n }, of],
+    [{ type: M.ANNOUNCE_CARD, opcodes: [] }, of],
+    [{ ...card, type: M.SELECT_EFFECTYN, description: 221n }, null],
+  ]) {
+    assert.deepEqual(ask(prompt, { of }).question.of, inside);
+    assert.equal(ask(prompt).question.of, null);
+  }
 });
 
 test("what a move does is told from where its card is and what it is", () => {

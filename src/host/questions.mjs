@@ -16,6 +16,11 @@ import {
 import { SCALE_WORDS, effectOf } from "../events/numbers.mjs";
 import { freeZones, placeOf } from "./places.mjs";
 
+/** What a chain question says in place of a count when it is about triggers. */
+const TRIGGERS = 0x7f;
+/** The engine's words for a single trigger: "Activate the Trigger Effect?", and none at the start of some phases. */
+const TRIGGER_WORDS = [221n, 0n];
+
 /** What the engine says it is picking for, as far as the messages have a word for it. */
 const WHY = {
   500: "tribute",
@@ -125,7 +130,8 @@ function makes(lists, need, exact) {
  * - `now(where)`: the card there as the engine gives it now, `{ level, position }`;
  * - `hint`: the last "what are you picking for" number, or null;
  * - `links`: how many links the open chain has;
- * - `acting`: the card whose move this is, `{ id, code }`, or null.
+ * - `acting`: the card whose move this is, `{ id, code }`, or null;
+ * - `of`: the effect of that card that the question is inside, in the messages' form, or null.
  *
  * Returns
  * - `question`, as it is sent;
@@ -135,7 +141,7 @@ function makes(lists, need, exact) {
  * - `offer`: whether it only offers a card's own effect.
  */
 export function questionOf(prompt, about) {
-  const { find, passcodeOf, factsOf, now, links, acting } = about;
+  const { find, passcodeOf, factsOf, now, links, acting, of = null } = about;
   const seat = prompt.player;
   const typeOf = (code) => factsOf(code)?.data.type ?? 0;
   const wordsOf = (description) => effectOf(description, passcodeOf);
@@ -218,7 +224,9 @@ export function questionOf(prompt, about) {
       "cards",
       {
         why: rest.why ?? WHY[about.hint] ?? null,
+        of,
         choices,
+        more: false,
         min,
         max,
         ordered: rest.ordered ?? false,
@@ -243,7 +251,7 @@ export function questionOf(prompt, about) {
     as,
     list,
     read,
-    { count = 1, code, card, asks, ...more } = {},
+    { count = 1, code, card, asks, trigger = false, ...more } = {},
   ) => {
     const choices = list.map(([id, value]) => ({ id, value }));
     return make(
@@ -253,6 +261,9 @@ export function questionOf(prompt, about) {
         as,
         code: code ?? acting?.code ?? null,
         effect: wordsOf(asks),
+        trigger,
+        // What is only offered isn't activated yet, and what came before it is over.
+        of: more.offer ? null : of,
         choices,
         count,
       },
@@ -323,7 +334,10 @@ export function questionOf(prompt, about) {
       const type = R.SELECT_CHAIN;
       return make(
         "respond",
-        { moves: list, pass, link: links },
+        {
+          ...{ moves: list, pass, link: links },
+          trigger: prompt.spe_count === TRIGGERS,
+        },
         (ids) => {
           if (pass && ids.length === 1 && ids[0] === "pass")
             return { type, index: null };
@@ -342,9 +356,9 @@ export function questionOf(prompt, about) {
         "yes-no",
         YES_NO,
         ([index]) => ({ type: R.SELECT_EFFECTYN, yes: index === 0 }),
-        // An offer, like a response: it has its own way to say no, and so no Back.
         {
           ...{ card, code, asks: prompt.description },
+          trigger: TRIGGER_WORDS.includes(prompt.description),
           ...{ decline: ["no"], offer: true },
         },
       );
@@ -437,11 +451,15 @@ export function questionOf(prompt, about) {
         ),
       ];
       const type = R.SELECT_UNSELECT_CARD;
+      const { max } = prompt;
       return make(
         "cards",
         {
           why: WHY[about.hint] ?? null,
+          of,
           choices,
+          // `max` is the most in all, but the scripts that pick materials leave it at 1 and go on asking.
+          more: max === 1 || prompt.unselect_cards.length + 1 < max,
           min: 1,
           max: 1,
           ordered: false,
@@ -481,7 +499,7 @@ export function questionOf(prompt, about) {
       const count = Math.max(prompt.count, 1);
       return make(
         "zones",
-        { why: "zone", choices, count },
+        { why: "zone", of, choices, count },
         (ids) => {
           const found = several(choices, ids);
           return found?.length === count
@@ -518,7 +536,7 @@ export function questionOf(prompt, about) {
         ...pick(where, `card:${index}`),
         max: where.count,
       }));
-      return make("amounts", { choices, need: prompt.count }, (ids) => {
+      return make("amounts", { of, choices, need: prompt.count }, (ids) => {
         const counters = choices.map(
           ({ id }) => ids.filter((one) => one === id).length,
         );
@@ -565,7 +583,7 @@ export function questionOf(prompt, about) {
       );
     case M.ANNOUNCE_CARD:
       return {
-        ...make("name", { code: acting?.code ?? null }, () => null),
+        ...make("name", { of, code: acting?.code ?? null }, () => null),
         read({ code }) {
           const data = code === undefined ? undefined : factsOf(code)?.data;
           return data !== undefined && allows(prompt.opcodes, data)

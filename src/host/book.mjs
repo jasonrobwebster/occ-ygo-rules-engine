@@ -108,6 +108,12 @@ export function createBook({ files, scripts: given = {}, shared, kept = {} }) {
       return found?.card.script ?? null;
     },
 
+    /** The script of a card that has been fetched, and the number it is written for, or null. The engine isn't asking. */
+    scriptOf(code) {
+      const card = cards.get(code)?.card;
+      return card?.script ? { code: card.code, script: card.script } : null;
+    },
+
     lacks: () => lack.size > 0,
     /** Stops here when something was asked for that isn't here yet. */
     check() {

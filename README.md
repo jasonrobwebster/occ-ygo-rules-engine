@@ -1,6 +1,6 @@
 # Rules engine
 
-A program that plays Yu-Gi-Oh! by EDOPro's rules, in a worker of a web page. An app tells it what is in both hands, Decks and Extra Decks. It then offers only legal moves, does the bookkeeping, and says after each answer what happened and what the board is now.
+A program that plays Yu-Gi-Oh! by EDOPro's rules, in a worker of a web page. An app tells it what is in both hands, Decks and Extra Decks, and which cards are in place at the start. It then offers only legal moves, does the bookkeeping, and says after each answer what happened and what the board is now.
 
 An app shares nothing with it but messages, which are written down in [MESSAGES.md](MESSAGES.md).
 
@@ -38,6 +38,7 @@ npm run test:apart    # copies the committed files elsewhere, and does all of th
 | `src/files/`                    | A data file by its hash                                                           |
 | `src/host/`                     | The game: questions, answers, going back, and looking ahead                       |
 | `src/events/`                   | Where each card is, and what happened                                             |
+| `src/scripts/`                  | Reading a card's script: plain facts about its effects, and nothing of its text   |
 | `src/keeper/`, `src/worker.mjs` | What the app starts. It holds the game, and ends a card's script that never ends  |
 | `tools/`                        | Fetching, building, and in `tools/cards/` the card files                          |
 | `example/`                      | A bare page that plays through messages, and how to start it in a sandboxed frame |

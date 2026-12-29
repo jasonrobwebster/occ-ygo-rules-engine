@@ -1,6 +1,11 @@
 // The tokens a card makes, read from its script: which numbers it makes, and the line where it asks whether such a token
 // may be summoned. A token that can't be read is said to be unread, and never made up.
-import { assignmentsIn, callsOf, valueOf, withoutComments } from "./lua.mjs";
+import {
+  assignmentsIn,
+  callsOf,
+  valueOf,
+  withoutComments,
+} from "../../src/scripts/lua.mjs";
 
 /** Two ways a script sets a value on a token it has made: the token's own function, and an effect given to it. */
 const SETTERS = {

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createDoor, isAsk, isReply, wrongInAsk } from "./index.mjs";
+import {
+  createDoor,
+  isAsk,
+  isReply,
+  KEPT_VERSION,
+  VERSION,
+  wrongInAsk,
+} from "./index.mjs";
 import { ASKS, ERRORS, EVENTS, QUESTIONS, REPLIES, VALUES } from "./list.mjs";
 import { asks, events, options, questions, replies } from "./samples.mjs";
 
@@ -64,10 +71,13 @@ for (const [side, samples, fits] of SIDES)
           }
           refuses((one) => (one.added = { no: 1 }), "a key added");
           for (const key of Object.keys(part)) {
-            // Only `re` may be left out, where the program can speak unasked, and who fetches the files.
+            // Only these may be left out: `re`, where the program can speak unasked, who fetches the files, how far back, and the cards in place.
             const free =
-              (key === "re" && !["hello", "checked"].includes(name)) ||
-              (key === "files" && name === "hello");
+              (key === "re" &&
+                !["hello", "checked", "effects"].includes(name)) ||
+              (key === "files" && name === "hello") ||
+              (key === "to" && name === "back") ||
+              (key === "field" && path.at(-2) === "seats");
             if (!isMap(path) && !free)
               refuses((one) => delete one[key], `no ${key}`);
             refuses((one) => (one[key] = "x".repeat(5000)), `long ${key}`);
@@ -126,6 +136,23 @@ test("the caps are the written ones", () => {
   assert.equal(isAsk(withAnswers(5001)), false);
 });
 
+test("the messages are at version 3, and a kept game is still at version 1", () => {
+  assert.deepEqual([VERSION, KEPT_VERSION], [3, 1]);
+  const [, given] = asks.open;
+  for (const [v, fits] of [
+    [1, true],
+    [2, false],
+  ])
+    assert.equal(isAsk({ ...given, kept: { ...given.kept, v } }), fits);
+});
+
+test("facts may be asked for 600 cards at once", () => {
+  const [effects] = asks.effects;
+  const withCodes = (size) => ({ ...effects, codes: Array(size).fill(1) });
+  assert.equal(isAsk(withCodes(600)), true);
+  assert.equal(isAsk(withCodes(601)), false);
+});
+
 test("a set-up that can't be dealt is refused", () => {
   const [open] = asks.open;
   const changed = (change) => {
@@ -157,6 +184,69 @@ test("a set-up that can't be dealt is refused", () => {
   );
 });
 
+test("cards in place at the start are taken where they can lie, and refused in words anywhere else", () => {
+  const [open, given] = asks.open;
+  /** What is wrong with a field for seat 1, in a new game and in a kept one alike. */
+  const wrongWith = (field) => {
+    const seatsOf = ({ seats: [one, other] }) => [one, { ...other, field }];
+    const setup = { ...open.setup, seats: seatsOf(open.setup) };
+    const words = wrongInAsk({ ...open, setup });
+    const kept = { ...given, kept: { ...given.kept, setup } };
+    assert.equal(isAsk(kept), words === null);
+    return words;
+  };
+  const monster = { zone: "mz", slot: 0, up: true, pose: "atk" };
+  const trap = { zone: "st", slot: 0, up: false, pose: null };
+  const sent = { zone: "gy", slot: 0, up: true, pose: null };
+  const cards = (...list) =>
+    list.map((card, at) => ({ id: `f${at}`, code: 1, ...card }));
+
+  for (const [what, ...list] of [
+    ["no card"],
+    [
+      "a card in every zone, two in the GY, and each way to lie",
+      ...[0, 1, 2].map((slot) => ({ ...monster, slot })),
+      { ...monster, slot: 3, pose: "def" },
+      { ...monster, slot: 4, up: false, pose: "def" },
+      ...[0, 1, 2, 3].map((slot) => ({ ...trap, slot })),
+      { ...trap, slot: 4, up: true },
+      ...[{ ...trap, zone: "fz" }, sent, sent],
+    ],
+    ["the most that a list may have", ...Array(100).fill(sent)],
+  ])
+    assert.equal(wrongWith(cards(...list)), null, what);
+
+  for (const [words, ...list] of [
+    [/two cards in one zone/, monster, { ...monster, up: false, pose: "def" }],
+    [/two cards in one zone/, trap, trap],
+    ...["mz", "st"].map((zone) => [
+      /slot/,
+      { ...(zone === "mz" ? monster : trap), zone, slot: 5 },
+    ]),
+    ...["fz", "gy"].map((zone) => [/slot/, { ...sent, zone, slot: 1 }]),
+    ...["st", "fz", "gy"].map((zone) => [
+      /pose/,
+      { ...sent, zone, pose: "atk" },
+    ]),
+    [/pose/, { ...monster, pose: null }],
+    [/face-down/, { ...monster, up: false }],
+    [/face-down/, { ...sent, up: false }],
+    ...["emz", "hand", "deck", "extra", "banished", "under"].map((zone) => [
+      /zone isn't in its list/,
+      { ...sent, zone },
+    ]),
+    [/more than 100/, ...Array(101).fill(sent)],
+    [/handle twice/, { ...sent, id: "a1" }],
+    [/handle twice/, { ...sent, id: "one" }, { ...sent, id: "one" }],
+    [/begins with ~/, { ...sent, id: "~1" }],
+  ])
+    assert.match(
+      wrongWith(cards(...list)) ?? "nothing",
+      words,
+      JSON.stringify(list[0]),
+    );
+});
+
 test("the groups of a state follow its base", () => {
   const [state] = replies.state;
   assert.equal(isReply({ ...state, base: 0 }), false);
@@ -184,7 +274,9 @@ test("the version comes first", () => {
   const door = createDoor();
   refused(door.take(answer), "order", answer.id);
   // Another version is told as one, even when its hello has another shape.
-  refused(door.take({ ...hello, v: 2, more: 1 }), "version", hello.id);
+  const older = door.take({ ...hello, v: 2, more: 1 });
+  refused(older, "version", hello.id);
+  assert.match(older.words, /version 3/);
   refused(door.take({ t: "hello", id: 3 }), "version", 3);
   refused(door.take({ ...hello, release: "../x" }), "shape", hello.id);
   refused(door.take(answer), "order", answer.id);
@@ -195,6 +287,6 @@ test("the version comes first", () => {
   for (const odd of [null, undefined, 5, "hello", [], { t: "toString" }])
     refused(door.take(odd), "shape", undefined);
 
-  refused(door.take({ ...hello, v: 2 }), "version", hello.id);
+  refused(door.take({ ...hello, v: 4 }), "version", hello.id);
   refused(door.take(answer), "order", answer.id);
 });

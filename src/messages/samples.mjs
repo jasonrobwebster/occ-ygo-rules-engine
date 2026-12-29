@@ -1,5 +1,5 @@
 // One sample of every message, question, event and error. The tests hold the list to them, and MESSAGES.md shows them.
-import { VERSION } from "./list.mjs";
+import { KEPT_VERSION, VERSION } from "./list.mjs";
 
 const HASH = "3f".repeat(32);
 const PROGRAM = `worker.${HASH}.js`;
@@ -20,11 +20,21 @@ const setup = {
       hand: [{ id: "b1", code: 14558127 }],
       deck: [{ id: "b2", code: 10045474 }],
       extra: [],
+      field: [
+        {
+          ...{ id: "b3", code: 91932350, zone: "mz", slot: 2 },
+          ...{ up: true, pose: "atk" },
+        },
+        {
+          ...{ id: "b4", code: 10045474, zone: "st", slot: 1 },
+          ...{ up: false, pose: null },
+        },
+      ],
     },
   ],
 };
 const kept = {
-  v: VERSION,
+  v: KEPT_VERSION,
   program: PROGRAM,
   setup,
   files: { shared: HASH, cards: { 16178681: HASH } },
@@ -45,6 +55,7 @@ const move = {
 };
 const pick = { id: "card:0", card: "a2", code: 20409757, place: at("deck") };
 const about = { seat: 0, card: "a1", why: null };
+const effect = { code: 16178681, text: 0 };
 
 /** By the question's kind, with one `options` for each `as`. */
 export const questions = {
@@ -52,24 +63,25 @@ export const questions = {
   respond: {
     ...{ kind: "respond", seat: 1, card: null, why: null },
     ...{ moves: [{ ...move, card: "b1" }], pass: true, link: 1 },
+    trigger: false,
   },
   cards: {
-    ...{ kind: "cards", ...about, why: "material" },
+    ...{ kind: "cards", ...about, why: "material", of: null, more: false },
     choices: [pick, { ...pick, id: "card:1", card: "a4", code: null }],
     ...{ min: 1, max: 2, ordered: false, done: true },
     total: { need: 8, exact: true, values: { "card:0": [4, 8] } },
   },
   zones: {
-    ...{ kind: "zones", ...about, why: "zone" },
+    ...{ kind: "zones", ...about, why: "zone", of: effect },
     choices: [{ id: "zone:0", place: at("st", 0, 4) }],
     count: 1,
   },
   amounts: {
-    ...{ kind: "amounts", ...about },
+    ...{ kind: "amounts", ...about, of: effect },
     choices: [{ ...pick, max: 3 }],
     need: 2,
   },
-  name: { kind: "name", ...about, code: 16178681 },
+  name: { kind: "name", ...about, of: effect, code: 16178681 },
   waiting: { kind: "waiting", seat: 1, card: null, why: null },
   over: { kind: "over", seat: 0, card: null, why: null, winner: 1 },
 };
@@ -86,6 +98,8 @@ export const options = Object.fromEntries(
     as,
     {
       ...{ kind: "options", ...about, as, code: 16178681 },
+      // Only a trigger's own offer isn't inside an effect.
+      ...{ trigger: as === "yes-no", of: as === "yes-no" ? null : effect },
       effect: as === "yes-no" ? { code: 0, text: 221 } : null,
       ...{ choices: [{ id: "option:0", value }], count: 1 },
     },
@@ -167,7 +181,11 @@ export const asks = {
     { t: "answer", id: 6, game, n, code: 14558127 },
   ],
   look: [{ t: "look", id: 7, game, n, move: "activate:0" }],
-  back: [{ t: "back", id: 8, game, n }],
+  effects: [{ t: "effects", id: 15, game, codes: [16178681, 14558127] }],
+  back: [
+    { t: "back", id: 8, game, n },
+    { t: "back", id: 8, game, n, to: 3 },
+  ],
   undo: [{ t: "undo", id: 9, game, n }],
   redo: [{ t: "redo", id: 10, game, n }],
   go: [{ t: "go", id: 11, game, n, step: 3 }],
@@ -213,6 +231,24 @@ export const replies = {
     {
       ...{ t: "looked", re: 7, game, n },
       moves: { "activate:0": [pick], "set:0": [] },
+    },
+  ],
+  named: [{ t: "named", game, n, effect }],
+  effects: [
+    {
+      ...{ t: "effects", re: 15 },
+      cards: [
+        {
+          code: 14558127,
+          effects: [
+            {
+              ...{ text: 0, kind: "quick", does: ["negate"], on: ["chaining"] },
+              ...{ from: ["hand"], own: false, cost: "discard" },
+              targets: false,
+            },
+          ],
+        },
+      ],
     },
   ],
   error: Object.entries({

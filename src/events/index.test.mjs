@@ -43,16 +43,23 @@ const LISTS = { [HAND]: "hand", [DECK]: "deck", [EXTRA]: "extra", [GY]: "gy" };
 
 /**
  * A game with seat 0's cards. `field` is the engine's side of it, which a test changes by `put` and `lift`. `take` reads
- * messages, and checks that the events add up to the board.
+ * messages, and checks that the events add up to the board. `placed` are seat 1's cards in place at the start, each `{ card,
+ * at, now }`: the set-up's, where the engine has it, and as it is there.
  */
-function start({ hand = [], deck = [KNIGHT, KNIGHT], extra = [] } = {}) {
+function start({
+  hand = [],
+  deck = [KNIGHT, KNIGHT],
+  extra = [],
+  placed = [],
+} = {}) {
   const pile = (zone, codes) =>
     codes.map((code, index) => ({ id: `${zone}${index}`, code }));
   const seat = {
     ...{ hand: pile("h", hand), deck: pile("d", deck) },
     extra: pile("x", extra),
   };
-  const none = { hand: [], deck: [], extra: [] };
+  const field = placed.map(({ card }) => card);
+  const none = { hand: [], deck: [], extra: [], field };
   const reader = createReader({ setup: { seats: [seat, none] }, factsOf });
   const cards = (list, position) =>
     list.map(({ code }) => ({ code: FACTS[code].code, position }));
@@ -98,7 +105,14 @@ function start({ hand = [], deck = [KNIGHT, KNIGHT], extra = [] } = {}) {
     },
     card: (id) => game.board.cards.find((card) => card.id === id),
   };
-  assert.deepEqual(game.take([]), []);
+  for (const { card, at: where, now } of placed)
+    game.put(FACTS[card.code].code, where, now);
+  // Nothing is put right. Only the numbers of a face-up monster are the engine's to say.
+  const numbered = placed.filter(({ now }) => now !== undefined);
+  assert.deepEqual(
+    game.take([]).map(({ t, id }) => [t, id]),
+    numbered.map(({ card }) => ["stats", card.id]),
+  );
   return game;
 }
 /** The same with seat 0's first card in hand already on the field, face-up in Attack Position. */
@@ -110,6 +124,44 @@ function withKnight(more = {}) {
 }
 const kinds = (events) => events.map(({ t }) => t);
 const only = (events, t) => events.filter((event) => event.t === t);
+
+test("cards in place at the start are on the first board under their own handles, as they were put", () => {
+  const now = { attack: 1900, defense: 400, level: 4 };
+  const lies = (id, code, zone, slot, up, pose) => ({
+    ...{ id, code, zone, slot, up, pose },
+  });
+  const game = start({
+    placed: [
+      // By another number of the card than the engine's own.
+      {
+        card: lies("art", KNIGHT_ART, "mz", 2, true, "def"),
+        ...{ at: at(MZ, 2, DEF, 1), now },
+      },
+      {
+        card: lies("down", KNIGHT, "mz", 0, false, "def"),
+        at: at(MZ, 0, SET, 1),
+      },
+      { card: lies("set", BLADE, "st", 4, false, null), at: at(ST, 4, SET, 1) },
+      { card: lies("land", BLADE, "fz", 0, true, null), at: at(ST, 5, 5, 1) },
+      { card: lies("low", KNIGHT, "gy", 0, true, null), at: at(GY, 0, 5, 1) },
+      { card: lies("top", BLADE, "gy", 0, true, null), at: at(GY, 1, 5, 1) },
+    ],
+  });
+  const seen = game.board.cards
+    .filter(({ owner }) => owner === 1)
+    .map(({ id, code, place: { zone, seat, slot, order }, up, pose, atk }) => [
+      ...[id, code, `${seat} ${zone} ${slot} ${order}`, up, pose, atk],
+    ]);
+  assert.deepEqual(seen, [
+    ["art", KNIGHT_ART, "1 mz 2 0", true, "def", 1900],
+    ["down", KNIGHT, "1 mz 0 0", false, "def", null],
+    ["set", BLADE, "1 st 4 0", false, null, null],
+    ["land", BLADE, "1 fz 0 0", true, null, null],
+    ["low", KNIGHT, "1 gy 0 0", true, null, null],
+    ["top", BLADE, "1 gy 0 1", true, null, null],
+  ]);
+  assert.equal(game.find(at(ST, 4, SET, 1)).id, "set");
+});
 
 test("a turn begins, and its phases and draws follow", () => {
   const game = start({ deck: [BLADE, KNIGHT_ART] });

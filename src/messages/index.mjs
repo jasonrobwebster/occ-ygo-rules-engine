@@ -2,7 +2,8 @@
 import { ASKS, REPLIES, VERSION } from "./list.mjs";
 import { byKey } from "./shapes.mjs";
 
-export { CAPS, MADE, VERSION } from "./list.mjs";
+export { CAPS, KEPT_VERSION, MADE, VERSION } from "./list.mjs";
+export { cardsOf } from "./setup.mjs";
 
 const inWords = (found) =>
   found === null

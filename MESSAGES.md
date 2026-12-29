@@ -1,4 +1,4 @@
-# The messages, version 1
+# The messages, version 3
 
 The program is one web worker. An app starts it from an address, posts messages to it and reads the messages it posts back. Nothing else is shared. An app that starts it from a `blob:` address gives the worker the name of the file, `worker.<hash>.js`, since the address no longer says it. No other name is needed, and one that begins with `host:` mustn't be used: the program knows the worker it starts inside itself by that.
 
@@ -6,11 +6,11 @@ The same list, as data, is in [`src/messages/list.mjs`](src/messages/list.mjs), 
 
 ## The rules of the exchange
 
-- **The version comes first.** The app's first message is `hello` with `v: 1`, and the program answers with its own. Another version, or any message before a good `hello`, gets an `error` and nothing else is done with it.
+- **The version comes first.** The app's first message is `hello` with `v: 3`, and the program answers with its own. Another version, or any message before a good `hello`, gets an `error` and nothing else is done with it. A kept game has a version of its own.
 - **Every request has an `id`,** a whole number the app picks. What answers it has the same number as `re`. A message that nobody asked for has no `re`.
 - **`game`** is a name the app picks. A worker holds one game, and opening another closes it.
 - **`n`** goes up with every `state` and names its question. A request about a game says which `n` it is about. When that isn't the newest, the answer is the error `stale`.
-- **Nothing is dealt or shuffled before the game.** The app sends both hands, Decks and Extra Decks in order.
+- **Nothing is dealt or shuffled before the game.** The app sends both hands, Decks and Extra Decks in order, and any cards that are in place at the start.
 - **What the engine allows is an observation, not a ruling.** Rulings come from Konami.
 
 ### The files
@@ -24,23 +24,25 @@ The program needs data files, each named by the hash of its bytes, and it checks
 
 ## From the app to the program
 
-| `t`                    | Also has                                                                   | Answered by         |
-| ---------------------- | -------------------------------------------------------------------------- | ------------------- |
-| `hello`                | `v`, `release` (the hash in `release.json`), and `files: "app"` or nothing | `hello`             |
-| `file`                 | `name`, and `bytes` or null. It has no `id`, and answers a `want`          | nothing             |
-| `check`                | `codes`: passcodes                                                         | `checked`           |
-| `open`                 | `game`, and `setup` for a new game or `kept` for one to give back          | `state`, or `error` |
-| `answer`               | `game`, `n`, and `ids` of the choices, or `code` for a `name` question     | `state`             |
-| `look`                 | `game`, `n`, `move`: look ahead at this move first                         | `looked`            |
-| `back`, `undo`, `redo` | `game`, `n`                                                                | `state`             |
-| `go`                   | `game`, `n`, `step`                                                        | `state`             |
-| `respond`              | `game`, `n`, `on`: whether the other seat is asked for its responses       | `state`             |
-| `pass`                 | `game`, `n`, `on`: pass for the rest of this turn on the cards now offered | `state`             |
-| `close`                | `game`                                                                     | nothing             |
+| `t`            | Also has                                                                   | Answered by         |
+| -------------- | -------------------------------------------------------------------------- | ------------------- |
+| `hello`        | `v`, `release` (the hash in `release.json`), and `files: "app"` or nothing | `hello`             |
+| `file`         | `name`, and `bytes` or null. It has no `id`, and answers a `want`          | nothing             |
+| `check`        | `codes`: passcodes                                                         | `checked`           |
+| `open`         | `game`, and `setup` for a new game or `kept` for one to give back          | `state`, or `error` |
+| `answer`       | `game`, `n`, and `ids` of the choices, or `code` for a `name` question     | `state`             |
+| `look`         | `game`, `n`, `move`: look ahead at this move first                         | `looked`            |
+| `effects`      | `game`, `codes`: passcodes. It is about cards, so it has no `n`            | `effects`           |
+| `back`         | `game`, `n`, and `to` (how many answers to keep) or nothing                | `state`             |
+| `undo`, `redo` | `game`, `n`                                                                | `state`             |
+| `go`           | `game`, `n`, `step`                                                        | `state`             |
+| `respond`      | `game`, `n`, `on`: whether the other seat is asked for its responses       | `state`             |
+| `pass`         | `game`, `n`, `on`: pass for the rest of this turn on the cards now offered | `state`             |
+| `close`        | `game`                                                                     | nothing             |
 
 ```jsonl
-{ "t": "hello", "id": 1, "v": 1, "release": "<hash>" }
-{ "t": "hello", "id": 1, "v": 1, "release": "<hash>", "files": "app" }
+{ "t": "hello", "id": 1, "v": 3, "release": "<hash>" }
+{ "t": "hello", "id": 1, "v": 3, "release": "<hash>", "files": "app" }
 { "t": "file", "name": "cards/<hash>.json", "bytes": null }
 { "t": "check", "id": 2, "codes": [16178681, 14558127] }
 { "t": "open", "id": 3, "game": "game-1", "setup": { "...": "see The set-up" } }
@@ -48,7 +50,9 @@ The program needs data files, each named by the hash of its bytes, and it checks
 { "t": "answer", "id": 5, "game": "game-1", "n": 7, "ids": ["activate:0"] }
 { "t": "answer", "id": 6, "game": "game-1", "n": 7, "code": 14558127 }
 { "t": "look", "id": 7, "game": "game-1", "n": 7, "move": "activate:0" }
+{ "t": "effects", "id": 15, "game": "game-1", "codes": [16178681, 14558127] }
 { "t": "back", "id": 8, "game": "game-1", "n": 7 }
+{ "t": "back", "id": 8, "game": "game-1", "n": 7, "to": 3 }
 { "t": "undo", "id": 9, "game": "game-1", "n": 7 }
 { "t": "redo", "id": 10, "game": "game-1", "n": 7 }
 { "t": "go", "id": 11, "game": "game-1", "n": 7, "step": 3 }
@@ -56,6 +60,9 @@ The program needs data files, each named by the hash of its bytes, and it checks
 { "t": "pass", "id": 13, "game": "game-1", "n": 7, "on": true }
 { "t": "close", "id": 14, "game": "game-1" }
 ```
+
+- **`back`** works at every question but `open` and `over`, once somebody has answered. Without `to` it goes back to the last answer that the app gave, and takes that one back too. With `to` it keeps that many answers, counted from the first of the game as `answers` in a kept game has them. A `to` that isn't below the number played is `refused`. What the program answers by itself it answers again.
+- **`pass`** is for responses. A trigger is always asked for, and there it is `refused`.
 
 ### The set-up
 
@@ -72,7 +79,25 @@ The program needs data files, each named by the hash of its bytes, and it checks
     {
       "hand": [{ "id": "b1", "code": 14558127 }],
       "deck": [{ "id": "b2", "code": 10045474 }],
-      "extra": []
+      "extra": [],
+      "field": [
+        {
+          "id": "b3",
+          "code": 91932350,
+          "zone": "mz",
+          "slot": 2,
+          "up": true,
+          "pose": "atk"
+        },
+        {
+          "id": "b4",
+          "code": 10045474,
+          "zone": "st",
+          "slot": 1,
+          "up": false,
+          "pose": null
+        }
+      ]
     }
   ]
 }
@@ -84,8 +109,25 @@ The program needs data files, each named by the hash of its bytes, and it checks
 - `seed` is 64 hex digits and not all zeros. The same set-up and answers always give the same game.
 - `sees` lists the seats whose hidden cards may be told: `[0, 1]` for one person playing both.
 - In a new game the other seat is asked for its responses, as if `respond` had said so.
+- `field` has the cards that are in place on that seat's side before the first turn. It is left out, or empty, when there are none.
 
-**Caps:** 100 cards in a list, 600 passcodes in a `check`, 200 ids in an answer, 5,000 answers in a kept game, 64 characters in a handle or a game's name, 200 in the id of a choice, and 16 MB in a file.
+#### Cards in place at the start
+
+| Key    | What it is                                                                       |
+| ------ | -------------------------------------------------------------------------------- |
+| `zone` | `mz` (a Monster Zone), `st` (a Spell & Trap Zone), `fz` (the Field Zone) or `gy` |
+| `slot` | From 0 to 4 in `mz` and `st`, from that seat's own left, and 0 in the others     |
+| `up`   | Whether it is face-up, which a card in the GY always is                          |
+| `pose` | `atk` or `def` in `mz`, and null in the others. A face-down monster is in `def`  |
+
+- A set-up that breaks one of these rules, or has two cards of a seat in one zone, gets the error `shape`, and no game opens. Whether a card's kind belongs in its zone is for the app to see to.
+- They are put down in the order given, once both seats' hands and Decks are there. The last one in the GY is its top.
+- They are on the first board under their own handles, and no event says that they came. A face-up monster gets a `stats`.
+- Nothing was Summoned, Set or activated to put them there, so what happens then doesn't happen, while their continuous effects apply from the start. They were there before turn 1, so a Set card may be activated in it.
+- **What such a card hasn't got:** an Xyz Monster has no materials, no card has counters, and an Equip Card is on no monster.
+- **A card in the GY doesn't count as properly Summoned.** So a monster that has to be, such as one from the Extra Deck, can't be Special Summoned from there.
+
+**Caps:** 100 cards in a list, 600 passcodes in a `check` or an `effects`, 200 ids in an answer, 5,000 answers in a kept game, 64 characters in a handle or a game's name, 200 in the id of a choice, and 16 MB in a file.
 
 ## From the program to the app
 
@@ -96,16 +138,39 @@ The program needs data files, each named by the hash of its bytes, and it checks
 | `checked` | `cant`: `[{ code, why }]`, `why` being `unknown`, `no-script` or `token` (it makes a token that can't be read)                          |
 | `state`   | The question and the board after an answer, below                                                                                       |
 | `looked`  | `game`, `n`, `moves`: for each move's id, the choices of the question that would follow it, or none. Several at a time, and unasked too |
+| `named`   | `game`, `n`, `effect`: which effect the single trigger now offered is. Always unasked, and it may never come                            |
+| `effects` | `cards`: `[{ code, effects }]`, facts about each card's effects, below                                                                  |
 | `error`   | `game` or null, `why`, `words`, and what the kind needs                                                                                 |
 
 ```jsonl
-{ "t": "hello", "re": 1, "v": 1, "program": "worker.<hash>.js", "release": "<hash>" }
+{ "t": "hello", "re": 1, "v": 3, "program": "worker.<hash>.js", "release": "<hash>" }
 { "t": "want", "name": "cards/<hash>.json" }
 { "t": "checked", "re": 2, "cant": [{ "code": 1, "why": "unknown" }] }
 { "t": "looked", "re": 7, "game": "game-1", "n": 7, "moves": { "activate:0": [{ "id": "card:0", "card": "a2", "code": 20409757, "place": { "zone": "deck", "seat": 0, "slot": 0, "order": 0, "host": null } }], "set:0": [] } }
+{ "t": "named", "game": "game-1", "n": 7, "effect": { "code": 16178681, "text": 0 } }
+{ "t": "effects", "re": 15, "cards": [{ "code": 14558127, "effects": [{ "text": 0, "kind": "quick", "does": ["negate"], "on": ["chaining"], "from": ["hand"], "own": false, "cost": "discard", "targets": false }] }] }
 ```
 
 **An empty list in `looked`** means that no question follows the move, that a card moves before the next question (as after a cost), or that the move can't be looked at. When the next question is a `respond`, the list has its moves.
+
+**`named`** comes after its `state`, once the program has tried a yes on a second duel. No question waits for it. It never comes when the engine doesn't say, when the try fails or hangs, or when an answer is quicker.
+
+### Facts about effects
+
+`effects` says what a card's script declares of the effects that a player activates, in the words of two closed lists and never in the script's own. It says nothing of the game. A card with no file or no script is left out, and so is what can't be read for sure, such as an effect that a shared script makes. So a list may be short of an effect.
+
+| Key       | What it is                                                                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `text`    | The place of its words in the card's own list, as in an `effect`. Null when it has none, or the engine's own                                            |
+| `kind`    | `trigger`, `quick`, `ignition`, `activate` (a Spell's or a Trap's activation) or `flip`                                                                 |
+| `does`    | What it does. `EFFECT_DOES` in the list has the words, such as `to-hand`, `special-summon`, `to-gy`, `banish`, `destroy`, `draw`, `negate` or `to-deck` |
+| `on`      | What sets it off. `EFFECT_ON` has the words, such as `normal-summoned`, `sent-to-gy`, `chaining` or `phase`                                             |
+| `from`    | Where it works from: `hand`, `field`, `gy`, `banished`, `extra` or `scale`. Empty when the script doesn't say, as for most triggers                     |
+| `own`     | Whether what sets it off happens to the card itself                                                                                                     |
+| `cost`    | `banish`, `discard` or `tribute` when the cost is this card itself, and otherwise null                                                                  |
+| `targets` | Whether it targets                                                                                                                                      |
+
+Effects that a script has once for each event, with the same words, are one here, with all their events in `on`. Two effects with one `text` differ in something else.
 
 ### Errors
 
@@ -205,20 +270,23 @@ After `hung`, `differs` or `engine`, a `state` of the last good board follows wh
 
 All have `kind`, `seat` (who is asked), `card` (whose effect or move it is, or null) and `why`: `tribute`, `discard`, `material`, `target`, `zone` or null. An answer is the `id`s of the choices.
 
-| `kind`    | Also has                                                                                                                | An answer is                                       |
-| --------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| `open`    | `moves`, `phases`: `[{ id }]` with `battle`, `main2` or `end`                                                           | One move or phase                                  |
-| `respond` | `moves`, `pass` (whether No is allowed), `link` (how many links the chain has)                                          | One move, or `["pass"]`                            |
-| `cards`   | `choices`, `min`, `max`, `ordered`, `done` (whether fewer may be given now), `total`: null or `{ need, exact, values }` | `min` to `max` cards, in order when `ordered`      |
-| `zones`   | `choices`: `[{ id, place }]`, `count`                                                                                   | `count` zones                                      |
-| `options` | `as`, `code`, `effect`, `choices`: `[{ id, value }]`, `count`                                                           | `count` values                                     |
-| `amounts` | `choices`, each with a `max`, and `need`                                                                                | An id as often as it is taken, `need` in all       |
-| `name`    | `code` of the card that asks                                                                                            | `code` in place of `ids`: any card the rule allows |
-| `waiting` | nothing: a seat that the app may not see is asked                                                                       |                                                    |
-| `over`    | `winner`: a seat, or null for a draw                                                                                    |                                                    |
+| `kind`    | Also has                                                                                                                              | An answer is                                       |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `open`    | `moves`, `phases`: `[{ id }]` with `battle`, `main2` or `end`                                                                         | One move or phase                                  |
+| `respond` | `moves`, `pass` (whether No is allowed), `link` (how many links the chain has), `trigger`                                             | One move, or `["pass"]`                            |
+| `cards`   | `choices`, `min`, `max`, `ordered`, `done` (whether fewer may be given now), `total`: null or `{ need, exact, values }`, `more`, `of` | `min` to `max` cards, in order when `ordered`      |
+| `zones`   | `choices`: `[{ id, place }]`, `count`, `of`                                                                                           | `count` zones                                      |
+| `options` | `as`, `code`, `effect`, `choices`: `[{ id, value }]`, `count`, `trigger`, `of`                                                        | `count` values                                     |
+| `amounts` | `choices`, each with a `max`, `need`, `of`                                                                                            | An id as often as it is taken, `need` in all       |
+| `name`    | `code` of the card that asks, `of`                                                                                                    | `code` in place of `ids`: any card the rule allows |
+| `waiting` | nothing: a seat that the app may not see is asked                                                                                     |                                                    |
+| `over`    | `winner`: a seat, or null for a draw                                                                                                  |                                                    |
 
 - **A move** is `{ id, do, card, effect }`. `do` is `normal-summon`, `tribute-summon`, `flip-summon`, `special-summon`, `synchro-summon`, `xyz-summon`, `link-summon`, `pendulum-summon`, `set`, `change-position`, `activate`, `activate-effect` or `attack`. A `pendulum-summon` names the Scale's card.
 - **An `effect`** is null or `{ code, text }`: a card's passcode and the place of the words in that card's own list, counted from 0. With the `code` 0, `text` is a number in the engine's own list of words, which EDOPro's programs call the system strings: "add to hand", say. The program has no words for either, and the app finds them.
+- **`trigger`** is true when the engine asks about triggers: several of them in a `respond`, or a single one in a `yes-no`, which names the card and not its effect. Anything else that can be activated is a response. It is false for every other `as`.
+- **`of`** is the effect that the question is inside, as an `effect` of the `card`, or null when it is inside none or the engine doesn't say. An offer of an effect is inside none.
+- **`more`** is whether another `cards` question may follow for the same pick. When the script doesn't say how many there will be, it is true.
 - **The `effect` of an `options` question** is what a `yes-no` asks, in the same form. It is null when the engine doesn't say, and for every other `as`.
 - **A card that is picked already** has an `id` that begins with `picked:` in a `cards` question. The engine asks for some cards one at a time, with `min` and `max` 1, and answering with a picked card takes it back.
 - **`total`** is for cards that must add up. `values` has one or two numbers for each choice, since a card may count as either.
@@ -235,13 +303,13 @@ All have `kind`, `seat` (who is asked), `card` (whose effect or move it is, or n
 
 ```jsonl
 { "kind": "open", "seat": 0, "card": "a1", "why": null, "moves": [{ "id": "activate:0", "do": "activate", "card": "a1", "effect": { "code": 16178681, "text": 0 } }], "phases": [{ "id": "end" }] }
-{ "kind": "respond", "seat": 1, "card": null, "why": null, "moves": [{ "id": "activate:0", "do": "activate", "card": "b1", "effect": { "code": 16178681, "text": 0 } }], "pass": true, "link": 1 }
-{ "kind": "cards", "seat": 0, "card": "a1", "why": "material", "choices": [{ "id": "card:0", "card": "a2", "code": 20409757, "place": { "zone": "deck", "seat": 0, "slot": 0, "order": 0, "host": null } }], "min": 1, "max": 2, "ordered": false, "done": true, "total": { "need": 8, "exact": true, "values": { "card:0": [4, 8] } } }
-{ "kind": "zones", "seat": 0, "card": "a1", "why": "zone", "choices": [{ "id": "zone:0", "place": { "zone": "st", "seat": 0, "slot": 4, "order": 0, "host": null } }], "count": 1 }
-{ "kind": "options", "seat": 0, "card": "a1", "why": null, "as": "yes-no", "code": 16178681, "effect": { "code": 0, "text": 221 }, "choices": [{ "id": "option:0", "value": true }], "count": 1 }
-{ "kind": "options", "seat": 0, "card": "a1", "why": null, "as": "position", "code": 16178681, "effect": null, "choices": [{ "id": "option:0", "value": "def" }], "count": 1 }
-{ "kind": "amounts", "seat": 0, "card": "a1", "why": null, "choices": [{ "id": "card:0", "card": "a2", "code": 20409757, "place": { "zone": "deck", "seat": 0, "slot": 0, "order": 0, "host": null }, "max": 3 }], "need": 2 }
-{ "kind": "name", "seat": 0, "card": "a1", "why": null, "code": 16178681 }
+{ "kind": "respond", "seat": 1, "card": null, "why": null, "moves": [{ "id": "activate:0", "do": "activate", "card": "b1", "effect": { "code": 16178681, "text": 0 } }], "pass": true, "link": 1, "trigger": false }
+{ "kind": "cards", "seat": 0, "card": "a1", "why": "material", "choices": [{ "id": "card:0", "card": "a2", "code": 20409757, "place": { "zone": "deck", "seat": 0, "slot": 0, "order": 0, "host": null } }], "min": 1, "max": 2, "ordered": false, "done": true, "total": { "need": 8, "exact": true, "values": { "card:0": [4, 8] } }, "more": false, "of": null }
+{ "kind": "zones", "seat": 0, "card": "a1", "why": "zone", "choices": [{ "id": "zone:0", "place": { "zone": "st", "seat": 0, "slot": 4, "order": 0, "host": null } }], "count": 1, "of": { "code": 16178681, "text": 0 } }
+{ "kind": "options", "seat": 0, "card": "a1", "why": null, "as": "yes-no", "code": 16178681, "effect": { "code": 0, "text": 221 }, "choices": [{ "id": "option:0", "value": true }], "count": 1, "trigger": true, "of": null }
+{ "kind": "options", "seat": 0, "card": "a1", "why": null, "as": "position", "code": 16178681, "effect": null, "choices": [{ "id": "option:0", "value": "def" }], "count": 1, "trigger": false, "of": { "code": 16178681, "text": 0 } }
+{ "kind": "amounts", "seat": 0, "card": "a1", "why": null, "choices": [{ "id": "card:0", "card": "a2", "code": 20409757, "place": { "zone": "deck", "seat": 0, "slot": 0, "order": 0, "host": null }, "max": 3 }], "need": 2, "of": { "code": 16178681, "text": 0 } }
+{ "kind": "name", "seat": 0, "card": "a1", "why": null, "code": 16178681, "of": { "code": 16178681, "text": 0 } }
 { "kind": "waiting", "seat": 1, "card": null, "why": null }
 { "kind": "over", "seat": 0, "card": null, "why": null, "winner": 1 }
 ```
@@ -322,6 +390,7 @@ After every answer the program holds what its events add up to against the engin
 }
 ```
 
+- `v` is the version of a kept game and not of the messages. It goes up only when the shape of a kept game changes.
 - It is opened with the files it names, whatever the newest release says. So those files have to stay where they are served for as long as games that name them are kept.
 - `at` is how many of the answers are played: the rest were undone. `sum` is a short sum of the board after the answer, which tells whether the game given back is the same one.
 - `responds` and `passing` are what `respond` and `pass` last said.

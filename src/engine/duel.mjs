@@ -9,7 +9,18 @@ import {
   QUERY,
 } from "./numbers.mjs";
 
-const ZONES = { hand: L.HAND, deck: L.DECK, extra: L.EXTRA };
+const PILE_AT = { hand: L.HAND, deck: L.DECK, extra: L.EXTRA };
+/** Where a card in place at the start goes, by its zone. The Field Zone is the sixth of the Spell & Trap Zones. */
+const PLACED_AT = {
+  mz: (slot) => [L.MZONE, slot],
+  st: (slot) => [L.SZONE, slot],
+  fz: () => [L.SZONE, 5],
+  gy: () => [L.GRAVE, 0],
+};
+const positionOf = ({ up, pose }) => {
+  if (!up) return POSITION.FACEDOWN_DEFENSE;
+  return pose === "def" ? POSITION.FACEUP_DEFENSE : POSITION.FACEUP_ATTACK;
+};
 const LIFE = { startingLP: 8000, startingDrawCount: 0, drawCountPerTurn: 1 };
 
 const isPrompt = ({ type }) =>
@@ -37,7 +48,8 @@ const seedOf = (hex) =>
 /**
  * Opens a duel and runs it to its first question, in parts: it stops after each, so that other work may come in between,
  * and gives the duel at the end. Left half-way with `return()`, it closes what it opened.
- * - `seats`: for each seat `{ hand, deck, extra }`, lists of the engine's card numbers, a Deck from its top card down;
+ * - `seats`: for each seat its cards, `{ code, zone, slot, up, pose }`, `code` being the engine's number, and a Deck's from
+ *   its top card down. Both seats' piles are dealt first, and then the cards in place are put down in the order given;
  * - `book`: the scripts and facts there are. `book.data(code)` and `book.script(name)` answer the engine, and
  *   `book.check()` throws when one it asked for isn't here yet, since the engine would play on with a card that does
  *   nothing. It is called once all the cards are in, and may be called after any part;
@@ -94,23 +106,27 @@ export function* openInParts(core, { seed, seats, book, log = () => {} }) {
       yield;
       read(name, text);
     }
-    for (const [team, seat] of seats.entries())
-      for (const zone of ["hand", "deck", "extra"])
+    const give = (team, code, [location, sequence], position) =>
+      core.duelNewCard(duel.handle, {
+        ...{ team, duelist: 0, code, controller: team },
+        ...{ location, sequence, position },
+      });
+    for (const [team, cards] of seats.entries())
+      for (const [zone, location] of Object.entries(PILE_AT)) {
+        const pile = cards.filter((card) => card.zone === zone);
         // The engine puts each new card on top, so a Deck is given from its bottom card up.
-        for (const code of zone === "deck"
-          ? seat.deck.toReversed()
-          : seat[zone]) {
+        for (const { code } of zone === "deck" ? pile.toReversed() : pile) {
           yield;
-          core.duelNewCard(duel.handle, {
-            team,
-            duelist: 0,
-            code,
-            controller: team,
-            location: ZONES[zone],
-            sequence: 0,
-            position: POSITION.FACEDOWN_DEFENSE,
-          });
+          give(team, code, [location, 0], POSITION.FACEDOWN_DEFENSE);
         }
+      }
+    for (const [team, cards] of seats.entries())
+      for (const card of cards) {
+        const placed = PLACED_AT[card.zone]?.(card.slot);
+        if (placed === undefined) continue;
+        yield;
+        give(team, card.code, placed, positionOf(card));
+      }
     book.check();
     yield;
     core.startDuel(duel.handle);

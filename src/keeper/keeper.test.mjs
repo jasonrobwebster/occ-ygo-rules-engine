@@ -58,7 +58,7 @@ function setUp({ refuse = () => null, wrongWith = () => null } = {}) {
   });
   return { clock, told, hosts, keeper };
 }
-const HELLO = { t: "hello", id: 1, v: 1, release: "r" };
+const HELLO = { t: "hello", id: 1, v: 2, release: "r" };
 const state = (n, answers = []) => [
   { t: "state", game: "g", n, kept: { answers } },
 ];
@@ -69,7 +69,7 @@ function opened(options) {
   const { keeper, hosts, told } = all;
   keeper.take(HELLO);
   hosts[0].says({ ready: true });
-  hosts[0].answers("hello", [{ t: "hello", v: 1, release: "r" }]);
+  hosts[0].answers("hello", [{ t: "hello", v: 2, release: "r" }]);
   keeper.take({ t: "open", id: 2, game: "g", setup: {} });
   hosts[0].answers("open", state(1));
   told.splice(0);
@@ -88,8 +88,8 @@ test("a message that isn't allowed stays on its own side, whichever that is", ()
 
   keeper.take(HELLO);
   hosts[0].says({ ready: true });
-  hosts[0].answers("hello", [{ t: "hello", v: 1, release: "r" }]);
-  assert.deepEqual(told.at(-1), { t: "hello", re: 1, v: 1, release: "r" });
+  hosts[0].answers("hello", [{ t: "hello", v: 2, release: "r" }]);
+  assert.deepEqual(told.at(-1), { t: "hello", re: 1, v: 2, release: "r" });
   assert.equal(hosts[0].asks().length, 1);
 
   keeper.take({ t: "check", id: 4, codes: [] });
@@ -211,6 +211,28 @@ test("a move that hangs while looked ahead at costs no error, and the next host 
   ]);
   next.answers("answer", state(8, ["one"]));
   assert.deepEqual([told.at(-1).re, told.at(-1).n], [3, 2]);
+});
+
+test("a trigger's effect comes after its board and with that board's number, and one that hangs is never told", () => {
+  const { keeper, told, hosts, clock } = opened();
+  const effect = { code: 1, text: 0 };
+  const named = (n) => ({ t: "named", game: "g", n, effect });
+  keeper.take(answer(3, 1));
+  hosts[0].answers("answer", state(2, ["one"]));
+  told.splice(0);
+  hosts[0].says({ begin: "a trigger" });
+  clock.pass(LIMIT_MS);
+  // The app hears nothing of it, and its question stands.
+  assert.deepEqual([told, hosts.length], [[], 2]);
+  const [, next] = hosts;
+  next.says({ ready: true });
+  assert.deepEqual(next.got[0], { avoid: ["a trigger"] });
+  next.answers("open", state(1, ["one"]));
+  keeper.take(answer(4, 2));
+  next.answers("answer", state(2, ["one", "two"]));
+  told.splice(0);
+  next.says({ say: named(2) });
+  assert.deepEqual(told, [named(3)]);
 });
 
 test("a game that hangs while it is opened or brought back is given up, not tried for ever", () => {
