@@ -39,6 +39,7 @@ export function createSight(setup) {
       question: (question) => question,
       choices: (choices) => choices,
       effect: (effect) => effect,
+      code: ({ code }) => code,
     };
 
   let count = 0;
@@ -199,5 +200,15 @@ export function createSight(setup) {
     effect: effectFor,
     /** Of a question looked ahead at, on the board last sent. */
     choices: (choices) => choices.map(cardIds),
+    /**
+     * The number of a card that comes to a zone, or null when it can be seen neither where it is, on the board last sent,
+     * nor where it goes. With no `lies` its position is asked for, and that question names it to the one who chooses.
+     */
+    code: ({ card, code, place, lies }) =>
+      lies === null ||
+      (card !== null && now.known(card)) ||
+      canSee({ place, up: lies.up })
+        ? code
+        : null,
   };
 }

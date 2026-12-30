@@ -12,8 +12,8 @@
 //
 //   --random <count>  how many answers a random player gives after the given ones: 150 for two decks, or else none
 //   --respond on|off  whether the other seat is asked for its responses
-//   --looked          also waits for what each move would ask next, which effect a single trigger is and which positions
-//                     follow a monster's zone, and prints it
+//   --looked          also waits for what each move would ask next, which effect a single trigger is and which card
+//                     comes to a zone, and prints it
 //   --data <folder>   card files other than dist/out/
 //
 // Each line is { "from": "app" or "program", "message": { ... } }. The same command prints the same lines. It ends with
@@ -24,7 +24,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { dealt, luckOf } from "../example/deal.mjs";
-import { monsterZoneOf } from "../src/host/questions.mjs";
+import { zoneToTry } from "../src/host/questions.mjs";
 import { cardsOf, wrongInAsk, wrongInReply } from "../src/messages/index.mjs";
 import { deckCodes, DECKS } from "../test/decks/index.mjs";
 import { MOST_REFUSED, pick } from "../test/player.mjs";
@@ -49,7 +49,7 @@ const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 const print = (from, message) =>
   process.stdout.write(`${JSON.stringify({ from, message })}\n`);
 
-/** How long a trigger's effect, or a monster's positions, are waited for, in milliseconds. They may never be told. */
+/** How long a trigger's effect, or what comes to a zone, is waited for, in milliseconds. They may never be told. */
 const TOLD_MS = 2000;
 /** What a message tells of the question itself, and not of a move. */
 const TOLD = { named: "its trigger", positions: "its zone" };
@@ -71,7 +71,7 @@ const program = await openInNode({
       const { kind, moves, trigger } = message.question;
       unknown = new Set(kind === "open" ? moves.map(({ id }) => id) : []);
       if (kind === "options" && trigger) unknown.add(TOLD.named);
-      if (monsterZoneOf(message.question) !== null) unknown.add(TOLD.positions);
+      if (zoneToTry(message.question) !== null) unknown.add(TOLD.positions);
     }
     const told = TOLD[message.t];
     if (message.t !== "looked" && told === undefined)

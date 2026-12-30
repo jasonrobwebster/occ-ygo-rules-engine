@@ -359,3 +359,21 @@ export function choicesOf(code, text) {
       ),
   );
 }
+
+/**
+ * The facts of several cards, each given as `{ code, own, script }`: the app's number for it, the one that its script is
+ * written for, and the script. A card whose reading fails costs only its own facts. Its number is then in `unread`, and
+ * the error is dropped, since it could quote the script.
+ */
+export function factsOf(scripts) {
+  const cards = [];
+  const unread = [];
+  for (const { code, own, script } of scripts)
+    try {
+      const effects = effectsOf(own, script);
+      cards.push({ code, effects, choices: choicesOf(own, script) });
+    } catch {
+      unread.push(code);
+    }
+  return { cards, unread };
+}

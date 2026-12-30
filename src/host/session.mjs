@@ -8,10 +8,11 @@ import {
   openInParts,
 } from "../engine/duel.mjs";
 import { HINT, LOCATION as L, MESSAGE as M } from "../engine/numbers.mjs";
-import { effectOf } from "../events/numbers.mjs";
+import { effectOf, isUp, poseOf } from "../events/numbers.mjs";
 import { cardsOf } from "../messages/setup.mjs";
 import { Missing } from "./book.mjs";
-import { monsterZoneOf, over, questionOf } from "./questions.mjs";
+import { isSameZone, placeOf } from "./places.mjs";
+import { monsterZoneOf, over, questionOf, zoneToTry } from "./questions.mjs";
 import { sumOf } from "./sum.mjs";
 
 /** The most answers one game may have. A loop that answers itself for ever ends here too. */
@@ -30,6 +31,20 @@ const ROWS = {
   [L.SZONE]: "spells",
 };
 const has = (messages, type) => messages.some((one) => one.type === type);
+
+/**
+ * How a card lies once a move message has put it in a zone, in the board's own words, or null when the move goes anywhere
+ * else.
+ */
+function liesIn(place, { to }) {
+  const { controller, location, sequence, position } = to;
+  if (location !== L.MZONE && location !== L.SZONE) return null;
+  // It goes under the card that is there.
+  if (to.overlay_sequence !== undefined) return null;
+  if (!isSameZone(placeOf(controller, location, sequence), place)) return null;
+  const pose = location === L.MZONE ? poseOf(position) : null;
+  return { up: isUp(position), pose };
+}
 
 /** For each `reveal` among the events, who was shown it: a seat, "all", or null when that isn't known. */
 function shownTo(messages, events) {
@@ -134,6 +149,18 @@ function openLine({ setup, book, duel, createReader, passcodeOf }) {
     });
     book.check();
     return asked;
+  };
+
+  /**
+   * The card that a move from this board takes, `{ card, code }`. `card` is null for one that is made, and for one that
+   * isn't where the move says.
+   */
+  line.movedBy = ({ card: number, from }) => {
+    const found = from.location === 0 ? null : find({ ...from, code: number });
+    // The number that the app gave this one: a card can have several.
+    return found !== null && book.facts(found.code)?.data.code === number
+      ? { card: found.id, code: found.code }
+      : { card: null, code: passcodeOf(number) };
   };
 
   /** Gives one answer, already checked against the question. */
@@ -497,23 +524,38 @@ export async function openSession({
     });
 
   /**
-   * Which monster takes which positions once a trial's zone was given: `{ code, positions }`, the list being empty when
-   * none is asked, and null when something else is asked first.
+   * What comes to a zone once a trial was given it: `{ positions, card, code, place, lies }`.
+   * - `positions` are those to choose from, none when nobody chooses, and null when something else is asked first;
+   * - `code` is the number of the card that then takes one, or that moves there with nothing asked. `card` is its handle
+   *   on the board now, or null for one that isn't on it. Both are null when another card moves first;
+   * - `lies` is how the card that moves there lies, `{ up, pose }`, or null, and `place` is the zone.
    */
-  function* afterZone(trial) {
+  function* afterZone(trial, place) {
+    const nobody = { card: null, code: null, place, lies: null };
     for (;;) {
       yield;
-      const none = { code: null, positions: [] };
-      if (trial.ended || has(trial.messages, M.MOVE)) return none;
+      const first = trial.messages.find(({ type }) => type === M.MOVE);
+      const lies = first === undefined ? null : liesIn(place, first);
+      if (lies !== null)
+        return { positions: [], ...line.movedBy(first), place, lies };
+      const none = { ...nobody, positions: [] };
+      if (first !== undefined || trial.ended) return none;
       const asked = line.ask(trial.prompt);
       const { as, kind, seat, code, choices } = asked.question;
-      const position = as === "position";
-      if (kind === "open" || (position && asked.alone !== null)) return none;
+      if (kind === "open") return none;
+      const { alone } = asked;
       // One who is asked for the zone may see that question, and not another seat's.
-      if (position && seat === line.asked.question.seat)
-        return { code, positions: choices.map(({ value }) => value) };
-      const ids = position ? null : own(asked);
-      if (ids === null) return { code: null, positions: null };
+      if (
+        as === "position" &&
+        alone === null &&
+        seat === line.asked.question.seat
+      )
+        return {
+          ...{ ...nobody, code },
+          positions: choices.map(({ value }) => value),
+        };
+      const ids = as === "position" ? alone : own(asked);
+      if (ids === null) return { ...nobody, positions: null };
       answerDuel(trial, asked.read({ ids }));
     }
   }
@@ -575,20 +617,22 @@ export async function openSession({
     /** Opens the spare duel, so that the next way back or look ahead needn't wait for it. In parts. */
     prepare: () => inParts(readySpare),
     /**
-     * What would follow a move, tried on a second duel: `{ choices, positions }`. The choices are the next question's, and
-     * none when a card has moved by then, as after a cost: that question is asked on a board that isn't this one. When it
-     * asks for a monster's zone, the positions are those to choose from after it. They are null when nobody knows of any.
+     * What would follow a move, tried on a second duel: `{ choices, positions, lies }`. The choices are the next
+     * question's, and none when a card has moved by then, as after a cost: that question is asked on a board that isn't
+     * this one. When it asks for a monster's zone, the positions are those to choose from after it, and `lies` is how the
+     * move's own card then lies when there are none. Each is null when it isn't known, and `lies` when another card comes.
      */
-    look: (id) =>
-      trying(
-        line.asked.question.kind === "open"
-          ? line.asked.read({ ids: [id] })
-          : null,
+    look(id) {
+      const { kind, moves } = line.asked.question;
+      const raised = moves?.find((move) => move.id === id)?.card;
+      return trying(
+        kind === "open" ? line.asked.read({ ids: [id] }) : null,
         function* (trial) {
           for (;;) {
             yield;
+            const unknown = { positions: null, lies: null };
             if (trial.ended || has(trial.messages, M.MOVE))
-              return { choices: [], positions: null };
+              return { ...unknown, choices: [] };
             const asked = line.ask(trial.prompt);
             const { question, read } = asked;
             const ids = question.kind === "respond" ? own(asked) : null;
@@ -598,19 +642,21 @@ export async function openSession({
             }
             const choices = question.choices ?? question.moves ?? [];
             const zone = monsterZoneOf(question);
-            if (zone === null) return { choices, positions: null };
-            answerDuel(trial, read({ ids: [zone] }));
-            const { positions } = yield* afterZone(trial);
-            return { choices, positions };
+            if (zone === null) return { ...unknown, choices };
+            answerDuel(trial, read({ ids: [zone.id] }));
+            const found = yield* afterZone(trial, zone.place);
+            const lies = found.card === raised ? found.lies : null;
+            return { choices, positions: found.positions, lies };
           }
         },
-      ),
-    /** What afterZone finds for the zone question that is asked now. Every zone gives the same, so the first is tried. */
+      );
+    },
+    /** What afterZone finds for the zone question that is asked now. Every zone gives the same, so one is tried. */
     lookPastZone() {
-      const zone = monsterZoneOf(line.asked.question);
+      const zone = zoneToTry(line.asked.question);
       return trying(
-        zone === null ? null : line.asked.read({ ids: [zone] }),
-        afterZone,
+        zone === null ? null : line.asked.read({ ids: [zone.id] }),
+        (trial) => afterZone(trial, zone.place),
       );
     },
     /**

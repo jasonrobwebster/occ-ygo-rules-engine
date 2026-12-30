@@ -630,12 +630,15 @@ export function questionOf(prompt, about) {
   }
 }
 
-/** The first Monster Zone among the choices of a question for one zone, by its id, or null. */
-export function monsterZoneOf({ kind, count, choices }) {
-  if (kind !== "zones" || count !== 1) return null;
-  const zone = choices.find(({ place }) => ["mz", "emz"].includes(place.zone));
-  return zone?.id ?? null;
-}
+const zonesFor = ({ kind, count, choices }) =>
+  kind === "zones" && count === 1 ? choices : [];
+/** The first Monster Zone among the choices of a question for one zone, or null. */
+export const monsterZoneOf = (question) =>
+  zonesFor(question).find(({ place }) => ["mz", "emz"].includes(place.zone)) ??
+  null;
+/** The choice to try for a question for one zone of any kind, or null for any other question. */
+export const zoneToTry = (question) =>
+  monsterZoneOf(question) ?? zonesFor(question)[0] ?? null;
 
 export const over = (winner) => ({
   question: { kind: "over", seat: 0, card: null, why: null, winner },

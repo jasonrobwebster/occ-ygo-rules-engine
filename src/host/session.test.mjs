@@ -32,7 +32,15 @@ const MONSTER_ZONE = {
 const positions = (bits) => ({
   ...{ type: M.SELECT_POSITION, player: 0, code: MONSTER, positions: bits },
 });
-const MOVED = { type: M.MOVE, card: MONSTER };
+/** A card's move between two of the engine's places, `[location, sequence, position]` each. */
+const moved = (card, from, to) => {
+  const where = ([location, sequence = 0, position = 0]) => ({
+    ...{ controller: 0, location, sequence, position },
+  });
+  return { type: M.MOVE, card, from: where(from), to: where(to), reason: 0 };
+};
+/** The monster in the hand is Set in the first zone. */
+const MOVED = moved(MONSTER, [L.HAND, 1, 10], [L.MZONE, 0, 8]);
 
 /** What the engine says after each run of answers, by those answers. */
 const SAID = {
@@ -92,12 +100,15 @@ const nameOf = (response) => {
   if (response.action === 5) return "place";
   if (response.action === 1) return "special";
   if (response.places) return "zone";
+  if (response.position) return "position";
   if (response.indicies) return "pick";
   if (response.index === null) return "pass";
   return response.yes ? "yes" : "no";
 };
 
-function falseCore() {
+/** `more` is what this engine says in place of SAID, or beside it. */
+function falseCore(more = {}) {
+  const said = { ...SAID, ...more };
   const duels = new Map();
   let count = 0;
   return {
@@ -114,7 +125,7 @@ function falseCore() {
       duels.get(duel).path.push(nameOf(response));
     },
     duelProcess: () => PROCESS.WAITING,
-    duelGetMessage: (duel) => SAID[duels.get(duel).path.join(" ")],
+    duelGetMessage: (duel) => said[duels.get(duel).path.join(" ")],
     duelQueryField: () => ({ players: [{ lp: 8000 }, { lp: 8000 }] }),
     duelQueryLocation: () => [],
   };
@@ -133,7 +144,8 @@ const setup = {
     { hand: [], deck: [], extra: [] },
   ],
 };
-/** A reader for cards that never move: the hand, and one card in the GY. */
+const PILES = { [L.HAND]: "hand", [L.GRAVE]: "gy", [L.DECK]: "deck" };
+/** A reader for cards that never move: the hand, one card in the GY and one in the Deck. */
 function stillReader() {
   const cards = [
     ...HAND.map((card, order) => ({
@@ -143,6 +155,11 @@ function stillReader() {
     {
       ...{ id: "sent", code: MONSTER },
       place: { zone: "gy", seat: 0, slot: 0, order: 0, host: null },
+    },
+    {
+      // The same card as the one in the hand, with another art.
+      ...{ id: "kept", code: SCALE },
+      place: { zone: "deck", seat: 0, slot: 0, order: 0, host: null },
     },
   ];
   return {
@@ -157,9 +174,9 @@ function stillReader() {
         chain: [],
       },
       find: ({ location, sequence }) =>
-        cards.filter(
-          ({ place }) => place.zone === (location === L.GRAVE ? "gy" : "hand"),
-        )[sequence] ?? null,
+        cards.filter(({ place }) => place.zone === (PILES[location] ?? "hand"))[
+          sequence
+        ] ?? null,
     }),
   };
 }
@@ -284,26 +301,28 @@ test("a monster's positions are found past its zone, from the move and from the 
   const core = falseCore();
   const game = await openGame(core);
   await assert.rejects(whole(game.lookPastZone()), { name: "Refused" });
-  for (const [id, code, positions] of [
-    ["summon:0", MONSTER, ["atk", "def"]],
-    ["monster-set:0", null, []],
+  for (const [id, code, positions, lies] of [
+    ["summon:0", MONSTER, ["atk", "def"], null],
+    ["monster-set:0", MONSTER, [], { up: false, pose: "def" }],
   ]) {
-    const { positions: early } = await whole(game.look(id));
-    assert.deepEqual(early, positions);
+    const early = await whole(game.look(id));
+    assert.deepEqual([early.positions, early.lies], [positions, lies]);
     await game.do(answer(id));
     const view = game.view();
     const found = await whole(game.lookPastZone());
-    assert.deepEqual(found, { code, positions });
+    assert.deepEqual([found.code, found.positions], [code, positions]);
+    assert.deepEqual(found.lies, lies);
     assert.deepEqual(game.view(), view);
     await game.do({ t: "back" });
   }
-  // A zone for a Spell, and a question that asks for no zone.
+  // How a raised Spell lies follows from its move, so nothing is told of it. Neither is it for a move with no zone.
   for (const id of ["activate:0", "special:0"]) {
-    assert.equal((await whole(game.look(id))).positions, null);
-    await game.do(answer(id));
-    await assert.rejects(whole(game.lookPastZone()), { name: "Refused" });
-    await game.do({ t: "back" });
+    const { positions, lies } = await whole(game.look(id));
+    assert.deepEqual([positions, lies], [null, null]);
   }
+  await game.do(answer("special:0"));
+  await assert.rejects(whole(game.lookPastZone()), { name: "Refused" });
+  await game.do({ t: "back" });
   // An answer may come in the middle of it.
   await game.do(answer("summon:0"));
   const look = game.lookPastZone();
@@ -312,6 +331,105 @@ test("a monster's positions are found past its zone, from the move and from the 
   look.close();
   game.close();
   assert.equal(core.open(), 0);
+});
+
+test("the card that comes to the zone that is asked for is found, with how it lies, and none when another moves first", async () => {
+  const TOKEN = 73915052;
+  const SPELL_ZONE = { ...MONSTER_ZONE, field_mask: SCALE_ZONES };
+  const upright = { up: true, pose: "atk" };
+  const fromHand = [L.HAND, 1, 10];
+  const nobody = { card: null, code: null, lies: null };
+  for (const [what, said, expected, early = expected.lies] of [
+    [
+      "a Link Monster, or any that is asked no position",
+      { "set zone": [moved(MONSTER, fromHand, [L.MZONE, 0, 1]), board()] },
+      { card: "monster", code: MONSTER, lies: upright },
+    ],
+    [
+      "a card that is made, which isn't the one that is raised",
+      {
+        "set zone": [moved(TOKEN, [0], [L.MZONE, 0, 4]), board()],
+      },
+      { card: null, code: TOKEN, lies: { up: true, pose: "def" } },
+      null,
+    ],
+    [
+      "a card Set from the Deck, with the number that the app gave this one",
+      {
+        set: [SPELL_ZONE],
+        "set zone": [moved(SCALE, [L.DECK, 0, 10], [L.SZONE, 0, 8]), board()],
+      },
+      { card: "kept", code: SCALE, lies: { up: false, pose: null } },
+      null,
+    ],
+    [
+      "a card that isn't where its move says",
+      { "set zone": [moved(SCALE, fromHand, [L.MZONE, 0, 1]), board()] },
+      { card: null, code: SCALE_ART, lies: upright },
+      null,
+    ],
+    [
+      "one position, which nobody chooses",
+      {
+        "set zone": [positions(1)],
+        "set zone position": [
+          moved(MONSTER, fromHand, [L.MZONE, 0, 1]),
+          board(),
+        ],
+      },
+      { card: "monster", code: MONSTER, lies: upright },
+    ],
+    [
+      "another card that moves first",
+      {
+        "set zone": [
+          moved(SCALE, [L.HAND, 0, 10], [L.GRAVE, 0, 1]),
+          moved(MONSTER, fromHand, [L.MZONE, 0, 1]),
+          board(),
+        ],
+      },
+      nobody,
+    ],
+    [
+      "a card that goes to another zone",
+      { "set zone": [moved(MONSTER, fromHand, [L.MZONE, 1, 1]), board()] },
+      nobody,
+    ],
+    [
+      "a card that goes under the one in that zone",
+      {
+        "set zone": [
+          {
+            ...moved(MONSTER, fromHand, [L.MZONE, 0, 1]),
+            to: {
+              ...{ controller: 0, location: L.MZONE, sequence: 0, position: 1 },
+              overlay_sequence: 0,
+            },
+          },
+          board(),
+        ],
+      },
+      nobody,
+    ],
+    ["no card at all", { "set zone": [board()] }, nobody],
+  ]) {
+    const game = await openGame(falseCore(said));
+    assert.deepEqual(
+      (await whole(game.look("monster-set:0"))).lies,
+      early,
+      what,
+    );
+    await game.do(answer("monster-set:0"));
+    const {
+      card,
+      code,
+      lies,
+      positions: none,
+    } = await whole(game.lookPastZone());
+    assert.deepEqual({ card, code, lies }, expected, what);
+    assert.deepEqual(none, [], what);
+    game.close();
+  }
 });
 
 test("a question says which effect it is inside, from the engine's word that it was activated", async () => {

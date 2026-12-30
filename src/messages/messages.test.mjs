@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   createDoor,
@@ -29,9 +30,9 @@ function* parts(value, path = []) {
 }
 const partAt = (value, path) => path.reduce((one, key) => one[key], value);
 /** Objects whose keys are data, so one fewer is still right. */
-const isMap = (path) =>
+const isMap = (name, path) =>
   ["counters", "values"].includes(path.at(-1)) ||
-  (["moves", "positions"].includes(path.at(-1)) && path.length === 1) ||
+  (name === "looked" && path.length === 1) ||
   (path.at(-1) === "cards" && path.at(-2) === "files");
 
 test("there is a sample of everything in the list", () => {
@@ -78,7 +79,7 @@ for (const [side, samples, fits] of SIDES)
               (key === "files" && name === "hello") ||
               (key === "to" && name === "back") ||
               (key === "field" && path.at(-2) === "seats");
-            if (!isMap(path) && !free)
+            if (!isMap(name, path) && !free)
               refuses((one) => delete one[key], `no ${key}`);
             refuses((one) => (one[key] = "x".repeat(5000)), `long ${key}`);
           }
@@ -136,21 +137,68 @@ test("the caps are the written ones", () => {
   assert.equal(isAsk(withAnswers(5001)), false);
 });
 
-test("positions are a choice and name their monster, and nobody when there are none", () => {
+test("a zone question has a choice of positions, or the card that comes and how it lies, and no other mix", () => {
   const [said] = replies.positions;
-  for (const [code, positions, fits] of [
-    [1, ["atk", "def"], true],
-    [1, [], false],
-    [1, null, false],
-    [null, ["atk", "def"], false],
-    [1, ["atk"], false],
-    [1, ["atk", "up"], false],
-  ])
-    assert.equal(isReply({ ...said, code, positions }), fits);
+  const [some, lies] = [["atk", "def"], { up: true, pose: "atk" }];
+  const good = [
+    [1, some, null],
+    [1, [], lies],
+    [null, [], lies],
+    [null, [], null],
+    [null, null, null],
+  ];
+  const all = [1, null].flatMap((code) =>
+    [some, [], null].flatMap((positions) =>
+      [lies, null].map((how) => [code, positions, how]),
+    ),
+  );
+  const isGood = (one) =>
+    good.some((row) => JSON.stringify(row) === JSON.stringify(one));
+  for (const one of [...all, [1, ["atk"], null], [1, ["atk", "up"], null]]) {
+    const [code, positions, how] = one;
+    assert.equal(
+      isReply({ ...said, code, positions, lies: how }),
+      isGood(one),
+      JSON.stringify(one),
+    );
+  }
+  assert.equal(
+    isReply({
+      ...{ ...said, code: 1, positions: [] },
+      lies: { up: false, pose: null },
+    }),
+    true,
+    "a Set Spell or Trap",
+  );
 });
 
-test("the messages are at version 6, and a kept game is still at version 1", () => {
-  assert.deepEqual([VERSION, KEPT_VERSION], [6, 1]);
+test("a move says how its card lies only when no position is asked after it", () => {
+  const [said] = replies.looked;
+  const lies = { "special:0": { up: true, pose: "atk" } };
+  for (const [positions, fits] of [
+    [{ "special:0": [] }, true],
+    [{ "special:0": ["atk", "def"] }, false],
+    [{ "special:1": [] }, false],
+    [{}, false],
+  ])
+    assert.equal(isReply({ ...said, positions, lies }), fits);
+});
+
+test("each hello in MESSAGES.md has the version that the program speaks", () => {
+  const written = readFileSync(
+    new URL("../../MESSAGES.md", import.meta.url),
+    "utf8",
+  );
+  const versions = [
+    ...written.matchAll(/^\{ "t": "hello",.*"v": (\d+)/gm),
+    ...written.matchAll(/`hello` with `v: (\d+)`/g),
+  ].map(([, v]) => Number(v));
+  assert.ok(versions.length >= 3);
+  assert.deepEqual([...new Set(versions)], [VERSION]);
+});
+
+test("the messages are at version 7, and a kept game is still at version 1", () => {
+  assert.deepEqual([VERSION, KEPT_VERSION], [7, 1]);
   const [, given] = asks.open;
   for (const [v, fits] of [
     [1, true],
@@ -304,9 +352,9 @@ test("the version comes first", () => {
   const door = createDoor();
   refused(door.take(answer), "order", answer.id);
   // Another version is told as one, even when its hello has another shape.
-  const older = door.take({ ...hello, v: 5, more: 1 });
+  const older = door.take({ ...hello, v: VERSION - 1, more: 1 });
   refused(older, "version", hello.id);
-  assert.match(older.words, /version 6/);
+  assert.ok(older.words.includes(`version ${VERSION}`));
   refused(door.take({ t: "hello", id: 3 }), "version", 3);
   refused(door.take({ ...hello, release: "../x" }), "shape", hello.id);
   refused(door.take(answer), "order", answer.id);
@@ -317,6 +365,6 @@ test("the version comes first", () => {
   for (const odd of [null, undefined, 5, "hello", [], { t: "toString" }])
     refused(door.take(odd), "shape", undefined);
 
-  refused(door.take({ ...hello, v: 7 }), "version", hello.id);
+  refused(door.take({ ...hello, v: VERSION + 1 }), "version", hello.id);
   refused(door.take(answer), "order", answer.id);
 });

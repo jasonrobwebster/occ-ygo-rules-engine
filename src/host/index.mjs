@@ -12,9 +12,9 @@
 import { createReader } from "../events/index.mjs";
 import { createFiles } from "../files/index.mjs";
 import { cardsOf, KEPT_VERSION, VERSION } from "../messages/index.mjs";
-import { choicesOf, effectsOf } from "../scripts/effects.mjs";
+import { factsOf } from "../scripts/effects.mjs";
 import { createBook } from "./book.mjs";
-import { monsterZoneOf } from "./questions.mjs";
+import { zoneToTry } from "./questions.mjs";
 import { openSession } from "./session.mjs";
 import { createSight } from "./sight.mjs";
 
@@ -60,9 +60,9 @@ const keyOf = ({ card, do: what, effect }) =>
  * - `load(name)` gives a data file's bytes, or null (createFiles), and `engine` is the hash of the engine's own;
  * - `send` takes what is said, as above;
  * - `avoid` lists moves, triggers and zone questions, by the keys `begin` gave, that hung an earlier host while looked
- *   ahead at. A move is then offered without choices, nothing is said of a trigger's effect, and a monster's positions
- *   are said to be unknown;
- * - `program` is the worker file's own name, and `log` takes words about a script that has an error.
+ *   ahead at. A move is then offered without choices, nothing is said of a trigger's effect, and what comes to a zone is
+ *   said to be unknown;
+ * - `program` is the worker file's own name, and `log` takes words about a script that has an error or can't be read.
  */
 export function createHost({
   startCore,
@@ -197,7 +197,7 @@ export function createHost({
     let first = null;
     // Several triggers are moves, which say their effects themselves.
     if (kind === "options" && question.trigger) first = nameTrigger;
-    else if (kind === "zones" && monsterZoneOf(question) !== null)
+    else if (kind === "zones" && zoneToTry(question) !== null)
       first = tellPositions;
     const hand = new Set(
       session
@@ -219,17 +219,21 @@ export function createHost({
     void run(mine);
   }
 
-  /** Says what was found of some moves, by their ids. A move whose positions nobody knows isn't among the positions. */
+  /**
+   * Says what was found of some moves, by their ids. A move whose positions nobody knows isn't among the positions, and
+   * one isn't in `lies` when nobody knows how its card will lie, or a position is chosen.
+   */
   function sayLooked(found, more = {}) {
-    const all = Object.entries(found);
+    const known = (key) =>
+      Object.fromEntries(
+        Object.entries(found).flatMap(([id, { [key]: value }]) =>
+          value === null ? [] : [[id, value]],
+        ),
+      );
     say({
       ...{ t: "looked", ...more, game, n },
-      moves: Object.fromEntries(all.map(([id, { choices }]) => [id, choices])),
-      positions: Object.fromEntries(
-        all.flatMap(([id, { positions }]) =>
-          positions === null ? [] : [[id, positions]],
-        ),
-      ),
+      ...{ moves: known("choices"), positions: known("positions") },
+      lies: known("lies"),
     });
   }
 
@@ -286,8 +290,9 @@ export function createHost({
     const begun = () => session.look(move.id);
     const { done, value } = await lookAt(move, keyOf(move), begun, ms);
     if (!done) return null;
-    const { choices, positions } = value ?? { choices: [], positions: null };
-    return { choices: sight.choices(choices), positions };
+    const nothing = { choices: [], positions: null, lies: null };
+    const { choices, ...rest } = value ?? nothing;
+    return { choices: sight.choices(choices), ...rest };
   }
 
   /** Says which effect the single trigger is, once a Yes to it has been tried. True when that is over. */
@@ -300,14 +305,19 @@ export function createHost({
     return done;
   }
 
-  /** Says which positions the monster may choose from whose zone is asked now, or that it isn't known. True when said. */
+  /**
+   * Says which card comes to the zone that is asked for now, and how it lies or which positions it may choose from, or
+   * that it isn't known. True when said.
+   */
   async function tellPositions(asked) {
     const key = keyOf({ card: asked.card, do: "zone", effect: asked.of });
     const begun = () => session.lookPastZone();
     const { done, value } = await lookAt(asked, key, begun, STRETCH_MS);
-    const { code, positions } = value ?? { code: null, positions: null };
-    if (done) say({ t: "positions", game, n, code, positions });
-    return done;
+    if (!done) return false;
+    const { positions, lies } = value ?? { positions: null, lies: null };
+    const code = value === null ? null : sight.code(value);
+    say({ t: "positions", game, n, code, positions, lies });
+    return true;
   }
 
   async function run(mine) {
@@ -417,7 +427,10 @@ export function createHost({
     state(ask);
   }
 
-  /** Facts about cards, from the scripts that this game runs. A card that has none here is left out. */
+  /**
+   * Facts about cards, from the scripts that this game runs. A card that has none here is left out, and so is one whose
+   * script can't be read.
+   */
   async function effects(ask) {
     const codes = [...new Set(ask.codes)];
     try {
@@ -426,18 +439,15 @@ export function createHost({
       // The ones whose files are there have come.
       if (error.name !== "FileGone") throw error;
     }
-    const cards = codes.flatMap((code) => {
-      const found = book.scriptOf(code);
-      if (found === null) return [];
-      const { code: own, script } = found;
-      return [
-        {
-          code,
-          effects: effectsOf(own, script),
-          choices: choicesOf(own, script),
-        },
-      ];
-    });
+    const { cards, unread } = factsOf(
+      codes.flatMap((code) => {
+        const found = book.scriptOf(code);
+        return found === null
+          ? []
+          : [{ code, own: found.code, script: found.script }];
+      }),
+    );
+    for (const code of unread) log(`Card ${code}'s script can't be read`);
     say({ t: "effects", re: ask.id, cards });
   }
 

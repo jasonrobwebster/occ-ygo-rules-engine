@@ -1,4 +1,4 @@
-# The messages, version 6
+# The messages, version 7
 
 The program is one web worker. An app starts it from an address, posts messages to it and reads the messages it posts back. Nothing else is shared. An app that starts it from a `blob:` address gives the worker the name of the file, `worker.<hash>.js`, since the address no longer says it. No other name is needed, and one that begins with `host:` mustn't be used: the program knows the worker it starts inside itself by that.
 
@@ -6,7 +6,7 @@ The same list, as data, is in [`src/messages/list.mjs`](src/messages/list.mjs), 
 
 ## The rules of the exchange
 
-- **The version comes first.** The app's first message is `hello` with `v: 6`, and the program answers with its own. Another version, or any message before a good `hello`, gets an `error` and nothing else is done with it. A kept game has a version of its own.
+- **The version comes first.** The app's first message is `hello` with `v: 7`, and the program answers with its own. Another version, or any message before a good `hello`, gets an `error` and nothing else is done with it. A kept game has a version of its own.
 - **Every request has an `id`,** a whole number the app picks. What answers it has the same number as `re`. A message that nobody asked for has no `re`.
 - **`game`** is a name the app picks. A worker holds one game, and opening another closes it.
 - **`n`** goes up with every `state` and names its question. A request about a game says which `n` it is about. When that isn't the newest, the answer is the error `stale`.
@@ -41,8 +41,8 @@ The program needs data files, each named by the hash of its bytes, and it checks
 | `close`        | `game`                                                                     | nothing             |
 
 ```jsonl
-{ "t": "hello", "id": 1, "v": 5, "release": "<hash>" }
-{ "t": "hello", "id": 1, "v": 5, "release": "<hash>", "files": "app" }
+{ "t": "hello", "id": 1, "v": 7, "release": "<hash>" }
+{ "t": "hello", "id": 1, "v": 7, "release": "<hash>", "files": "app" }
 { "t": "file", "name": "cards/<hash>.json", "bytes": null }
 { "t": "check", "id": 2, "codes": [16178681, 14558127] }
 { "t": "open", "id": 3, "game": "game-1", "setup": { "...": "see The set-up" } }
@@ -131,25 +131,27 @@ The program needs data files, each named by the hash of its bytes, and it checks
 
 ## From the program to the app
 
-| `t`         | Also has                                                                                                                                                        |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `hello`     | `v`, `program` (the worker file's own name), `release`                                                                                                          |
-| `want`      | `name`: the app should give this file. Only after a `hello` with `files: "app"`                                                                                 |
-| `checked`   | `cant`: `[{ code, why }]`, `why` being `unknown`, `no-script` or `token` (it makes a token that can't be read)                                                  |
-| `state`     | The question and the board after an answer, below                                                                                                               |
-| `looked`    | `game`, `n`, `moves`: for each move's id, the choices of the question that would follow it, or none, and `positions`, below. Several at a time, and unasked too |
-| `named`     | `game`, `n`, `effect`: which effect the single trigger now offered is. Always unasked, and it may never come                                                    |
-| `positions` | `game`, `n`, `code`, `positions`: which monster the zone now asked for is for, and which positions it may then choose from. Always unasked                      |
-| `effects`   | `cards`: `[{ code, effects, choices }]`, facts about each card's effects and its choices, below                                                                 |
-| `error`     | `game` or null, `why`, `words`, and what the kind needs                                                                                                         |
+| `t`         | Also has                                                                                                                                                                   |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hello`     | `v`, `program` (the worker file's own name), `release`                                                                                                                     |
+| `want`      | `name`: the app should give this file. Only after a `hello` with `files: "app"`                                                                                            |
+| `checked`   | `cant`: `[{ code, why }]`, `why` being `unknown`, `no-script` or `token` (it makes a token that can't be read)                                                             |
+| `state`     | The question and the board after an answer, below                                                                                                                          |
+| `looked`    | `game`, `n`, `moves`: for each move's id, the choices of the question that would follow it, or none, and `positions` and `lies`, below. Several at a time, and unasked too |
+| `named`     | `game`, `n`, `effect`: which effect the single trigger now offered is. Always unasked, and it may never come                                                               |
+| `positions` | `game`, `n`, `code`, `positions`, `lies`: which card comes to the zone now asked for, and which positions it may then choose from or how it will lie. Always unasked       |
+| `effects`   | `cards`: `[{ code, effects, choices }]`, facts about each card's effects and its choices, below                                                                            |
+| `error`     | `game` or null, `why`, `words`, and what the kind needs                                                                                                                    |
 
 ```jsonl
-{ "t": "hello", "re": 1, "v": 6, "program": "worker.<hash>.js", "release": "<hash>" }
+{ "t": "hello", "re": 1, "v": 7, "program": "worker.<hash>.js", "release": "<hash>" }
 { "t": "want", "name": "cards/<hash>.json" }
 { "t": "checked", "re": 2, "cant": [{ "code": 1, "why": "unknown" }] }
-{ "t": "looked", "re": 7, "game": "game-1", "n": 7, "moves": { "activate:0": [{ "id": "card:0", "card": "a2", "code": 20409757, "place": { "zone": "deck", "seat": 0, "slot": 0, "order": 0, "host": null } }], "set:0": [] }, "positions": { "special:0": ["atk", "def"] } }
+{ "t": "looked", "re": 7, "game": "game-1", "n": 7, "moves": { "activate:0": [{ "id": "card:0", "card": "a2", "code": 20409757, "place": { "zone": "deck", "seat": 0, "slot": 0, "order": 0, "host": null } }], "set:0": [] }, "positions": { "special:0": ["atk", "def"], "special:1": [] }, "lies": { "special:1": { "up": true, "pose": "atk" } } }
 { "t": "named", "game": "game-1", "n": 7, "effect": { "code": 16178681, "text": 0 } }
-{ "t": "positions", "game": "game-1", "n": 7, "code": 16178681, "positions": ["atk", "def"] }
+{ "t": "positions", "game": "game-1", "n": 7, "code": 16178681, "positions": ["atk", "def"], "lies": null }
+{ "t": "positions", "game": "game-1", "n": 7, "code": 98978921, "positions": [], "lies": { "up": true, "pose": "atk" } }
+{ "t": "positions", "game": "game-1", "n": 7, "code": null, "positions": [], "lies": { "up": false, "pose": null } }
 { "t": "effects", "re": 15, "cards": [{ "code": 14558127, "effects": [{ "text": 0, "kind": "quick", "does": ["negate"], "on": ["chaining"], "from": ["hand"], "own": false, "cost": "discard", "targets": false }], "choices": [] }, { "code": 25311006, "effects": [], "choices": [[1, 2, 3]] }] }
 ```
 
@@ -157,18 +159,33 @@ The program needs data files, each named by the hash of its bytes, and it checks
 
 **`named`** comes after its `state`, once the program has tried a yes on a second duel. No question waits for it. It never comes when the engine doesn't say, when the try fails or hangs, or when an answer is quicker.
 
-**`positions`** comes after a `state` that asks for one zone with a Monster Zone among its choices, once the program has tried a zone on a second duel. The engine asks for the zone first and the position after it, and this is that later question, told early. The answers are still given in the engine's order.
+**`positions`** comes once after a `state` that asks for one zone of any kind, when the program has tried a zone on a second duel. It says which card comes there: one that is Summoned, activated, Set or placed, or a token that is made. The engine asks for the zone first and a monster's position after it, so this is also that later question, told early. The answers are still given in the engine's order.
 
-- `code` is the monster's passcode, and `positions` has two or more of `atk`, `atk-down`, `def` and `def-down`.
-- An empty list means that no position is asked. That is so for a card that isn't a monster or is Set, for a monster with one position, and when a card moves first.
-- Null means that it can't be told, as when the try fails or hangs. `code` is null for both.
+- **`code`** is the card's passcode, as the board gives it.
+- **`positions`** has two or more of `atk`, `atk-down`, `def` and `def-down` when the player chooses one afterwards. It is empty when nobody is asked.
+- **`lies`** is how the card will lie when nobody is asked, in the board's words: `up` for face-up, and `pose`, which is null outside the Monster Zones.
+
+| `positions` | `code`   | `lies` | It means                                                                      |
+| ----------- | -------- | ------ | ----------------------------------------------------------------------------- |
+| two or more | a number | null   | This monster comes, and its position is then asked for                        |
+| empty       | a number | set    | This card comes, and lies so                                                  |
+| empty       | null     | set    | A card comes that lies so, and the app may not know which                     |
+| empty       | null     | null   | No position is asked, and nobody can say which card comes, if one does at all |
+| null        | null     | null   | It can't be told, as when the try fails or hangs                              |
+
+- There is no other mix.
+- Nobody can say which card comes when the first card to move goes anywhere but the zone that was tried.
+- A card that may not be told, by the set-up's `sees`, has no number. It has one when the app can see it where it was, or can see it where it goes.
 - No question waits for it. It doesn't come when an answer is quicker, or for a question that the app may not see.
 
-**In `looked`, `positions`** says the same of a move whose next question is for such a zone, by the move's id. It may be an empty list. A move that isn't in it is one whose positions nobody knows yet.
+**In `looked`, `positions` and `lies`** say the same of a move whose next question is for one zone with a Monster Zone among its choices, by the move's id. They are about the card that the move is of, so no number is given.
+
+- `positions` may have an empty list. A move that isn't in it is one whose positions nobody knows yet.
+- `lies` has only the moves whose own card then goes to the zone with no position asked. A move whose effect brings another card isn't in it.
 
 ### Facts about effects
 
-`effects` says what a card's script declares of the effects that a player activates, in the words of two closed lists and never in the script's own. It says nothing of the game. A card with no file or no script is left out, and so is what can't be read for sure, such as an effect that a shared script makes. So a list may be short of an effect.
+`effects` says what a card's script declares of the effects that a player activates, in the words of two closed lists and never in the script's own. It says nothing of the game. A card with no file or no script is left out, and so is one whose script can't be read at all, and what can't be read for sure, such as an effect that a shared script makes. So a list may be short of an effect.
 
 | Key       | What it is                                                                                                                                              |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |

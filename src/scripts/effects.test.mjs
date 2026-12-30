@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EFFECT_DOES, EFFECT_ON } from "../messages/list.mjs";
-import { choicesOf, DOES, effectsOf, ON } from "./effects.mjs";
+import { choicesOf, DOES, effectsOf, factsOf, ON } from "./effects.mjs";
 
 const CODE = 1234;
 /** The facts of a script whose first function has these lines, with others after it. */
@@ -25,6 +25,31 @@ test("the reader says the words of the written list, and every one of them", () 
   const words = (table) => [...new Set(Object.values(table))].sort();
   assert.deepEqual(words(DOES), EFFECT_DOES.toSorted());
   assert.deepEqual(words(ON), EFFECT_ON.toSorted());
+});
+
+test("a card whose script can't be read costs its own facts, and no other card's", () => {
+  const script = `local s,id=GetID()
+function s.initial_effect(c)
+	local e1=Effect.CreateEffect(c)
+	e1:SetType(EFFECT_TYPE_IGNITION)
+	c:RegisterEffect(e1)
+end`;
+  const broken = {
+    replace() {
+      throw new Error("words of a script");
+    },
+  };
+  const { cards, unread } = factsOf([
+    { code: 1, own: CODE, script },
+    { code: 2, own: CODE, script: broken },
+    { code: 3, own: CODE, script },
+  ]);
+  const facts = { effects: [PLAIN], choices: [] };
+  assert.deepEqual(cards, [
+    { code: 1, ...facts },
+    { code: 3, ...facts },
+  ]);
+  assert.deepEqual(unread, [2]);
 });
 
 test("an effect's facts are read, and a copy for another event is the same effect", () => {

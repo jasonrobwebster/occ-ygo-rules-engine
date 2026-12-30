@@ -1,5 +1,5 @@
 // What happened in a game, with the real engine and the built data, through messages alone: Pendulum Summons, and whole
-// games whose events must add up to the engine's own field.
+// games whose events must add up to the engine's own field, and whose zones get the cards that were told.
 //   npm run test:engine    after `npm run fetch` and `npm run build`
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -9,6 +9,7 @@ import { addUp, differences } from "../../src/events/add-up.mjs";
 import { createHost } from "../../src/host/index.mjs";
 import { VERSION } from "../../src/messages/index.mjs";
 import { codeNamed, deckCodes, PAIRS } from "../decks/index.mjs";
+import { isTold, landed, toldIn } from "../landing.mjs";
 
 const OUT = new URL("../../dist/out/", import.meta.url);
 const WASM = readFileSync(
@@ -26,6 +27,9 @@ const RELEASE = JSON.parse(readFileSync(new URL("release.json", OUT))).release;
 async function openGame(seats, seed) {
   const game = { state: null, events: [] };
   let said = null;
+  /** The last `positions`, and who waits for the next one. */
+  let told = null;
+  let heard = () => {};
   const host = createHost({
     startCore: async () => startCore(WASM),
     program: `worker.${"0".repeat(64)}.js`,
@@ -38,6 +42,9 @@ async function openGame(seats, seed) {
     },
     send({ say }) {
       if (say?.t === "state" || say?.t === "error") said = say;
+      if (say?.t !== "positions") return;
+      told = say;
+      heard();
     },
   });
   let id = 0;
@@ -64,6 +71,12 @@ async function openGame(seats, seed) {
     const reply = await ask({ t: "answer", game: "g", n, ...answer });
     if (reply.t === "error") assert.equal(reply.why, "refused", reply.words);
     return reply.t === "state";
+  };
+  /** What is told of the zone that is asked for now. It always comes. */
+  game.told = async () => {
+    if (told?.n !== game.state.n) await new Promise((done) => (heard = done));
+    assert.equal(told.n, game.state.n);
+    return told;
   };
   game.close = () => host.close();
   await ask({ t: "hello", v: VERSION, release: RELEASE });
@@ -241,7 +254,8 @@ function anyAnswer({ question }, next) {
 }
 
 for (const [index, pair] of PAIRS.entries())
-  test(`whole games of ${pair.join(" and ")}: the events add up to the engine's field`, async () => {
+  test(`whole games of ${pair.join(" and ")}: the events add up to the engine's field, and each card told for a zone lands there`, async () => {
+    let landings = 0;
     for (const round of [1, 2]) {
       const next = luck(index * 100 + round);
       const seats = pair.map((deck, seat) => {
@@ -259,9 +273,18 @@ for (const [index, pair] of PAIRS.entries())
       let taken = 0;
       for (let tries = 0; taken < 100 && tries < 3000; tries += 1) {
         if (game.state.question.kind === "over") break;
-        if (await game.answer(anyAnswer(game.state, next))) taken += 1;
+        const before = game.state;
+        const told = isTold(before) ? await game.told() : null;
+        const answer = anyAnswer(before, next);
+        if (!(await game.answer(answer))) continue;
+        taken += 1;
+        if (told === null) continue;
+        const what = landed(before, answer.ids[0], game.state);
+        assert.deepEqual(toldIn(told), toldIn(what));
+        if (what.move !== null) landings += 1;
       }
       assert.ok(taken > 20, `only ${taken} answers`);
       game.close();
     }
+    assert.ok(landings > 10, `only ${landings} cards told and landed`);
   });

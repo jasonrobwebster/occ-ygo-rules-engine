@@ -10,6 +10,7 @@ import * as numbers from "../../src/engine/numbers.mjs";
 import { createHost } from "../../src/host/index.mjs";
 import { VERSION, wrongInReply } from "../../src/messages/index.mjs";
 import { codeNamed, deckCodes } from "../decks/index.mjs";
+import { isTold, landed, toldIn } from "../landing.mjs";
 
 const OUT = new URL("../../dist/out/", import.meta.url);
 const WASM = readFileSync(
@@ -39,13 +40,14 @@ function openApp({
   load = read,
   release = RELEASE,
   core = (started) => started,
+  log,
 } = {}) {
   const loaded = [];
   const inbox = [];
   const app = { state: null, list: [], inbox, loaded };
   const host = createHost({
     startCore: async () => core(await startCore(WASM)),
-    program: PROGRAM,
+    ...{ program: PROGRAM, log },
     load: async (name) => {
       loaded.push(name);
       return load(name);
@@ -564,33 +566,30 @@ test("a trigger that breaks the engine when it is looked at is named nowhere, an
   app.close();
 });
 
-// ------------------------------------------------------------- a monster's positions
+// ------------------------------------------------------------- what comes to a zone
 
-const NONE = { code: null, positions: [] };
 const isMonsterZone = ({ place }) => ["mz", "emz"].includes(place.zone);
-/** The positions a question asks for, as `positions` tells them. */
-const asksFor = ({ as, code, choices }) =>
-  as === "position"
-    ? { code, positions: choices.map(({ value }) => value) }
-    : NONE;
 
 /**
- * Makes one move and answers all it asks, taking `picks` when they are offered. At each zone for a monster it holds what
- * was told against what is then asked, and gives `[where the monster was, its passcode or null, how many positions]`.
+ * Makes one move and answers all it asks, taking `picks` when they are offered. At each question for one zone it holds what
+ * was told against what then happens, and gives `[where the card was, its passcode, how many positions, how it lies]`.
  */
 async function summoned(app, id, picks) {
   const found = [];
   await app.do("answer", { ids: [id] });
   while (app.state.question.kind !== "open") {
-    const { question, board } = app.state;
-    if (question.kind === "zones" && question.choices.some(isMonsterZone)) {
-      const { code, positions } = await unasked(app, "positions");
-      await app.do("answer", { ids: [question.choices[0].id] });
-      assert.deepEqual({ code, positions }, asksFor(app.state.question));
+    const before = app.state;
+    const { question, board } = before;
+    if (isTold(before)) {
+      const told = toldIn(await unasked(app, "positions"));
+      const { id } = question.choices[0];
+      await app.do("answer", { ids: [id] });
+      assert.deepEqual(told, toldIn(landed(before, id, app.state)));
+      const { code, positions, lies } = told;
       const from = board.cards
         .filter((card) => card.code === code && !isMonsterZone(card))
         .map(({ place }) => place.zone);
-      found.push([[...new Set(from)].join(), code, positions.length]);
+      found.push([[...new Set(from)].join(), code, positions.length, lies]);
       continue;
     }
     const wanted = question.choices?.filter(({ code }) => picks.includes(code));
@@ -608,12 +607,36 @@ async function summoned(app, id, picks) {
   return found;
 }
 
+const SPELL = { up: true, pose: null };
+/** Of the first of Scapegoat's four Tokens. The others have the numbers after it. */
+const SHEEP = 73915052;
 for (const { from, mine, make, picks = [], expected } of [
   {
-    from: "the hand",
-    mine: { hand: ["Diabellstar the Black Witch", "Dark Hole"] },
+    from: "the hand, and one that its effect Sets from the Deck",
+    mine: {
+      hand: ["Diabellstar the Black Witch", "Dark Hole"],
+      deck: ["WANTED: Seeker of Sinful Spoils"],
+    },
     make: ["special-summon", "me hand 0"],
-    expected: [["hand", "Diabellstar the Black Witch", 2]],
+    picks: ["WANTED: Seeker of Sinful Spoils"],
+    expected: [
+      ["hand", "Diabellstar the Black Witch", 2, null],
+      [
+        ...["deck", "WANTED: Seeker of Sinful Spoils", 0],
+        { up: false, pose: null },
+      ],
+    ],
+  },
+  {
+    from: "nowhere, each Token of Scapegoat",
+    mine: { hand: ["Scapegoat"] },
+    make: ["activate", "me hand 0"],
+    expected: [
+      ["hand", "Scapegoat", 0, SPELL],
+      ...[0, 1, 2, 3].map((at) => [
+        ...["", SHEEP + at, 0, { up: true, pose: "def" }],
+      ]),
+    ],
   },
   {
     from: "the Deck, and two from the GY by one effect",
@@ -625,9 +648,10 @@ for (const { from, mine, make, picks = [], expected } of [
     make: ["activate", "me hand 0"],
     picks: ["Jet Synchron", "Snake-Eye Ash", "Snake-Eyes Poplar"],
     expected: [
-      ["deck", "Jet Synchron", 2],
-      ["gy", "Snake-Eye Ash", 2],
-      ["gy", "Snake-Eyes Poplar", 2],
+      ["hand", "One for One", 0, SPELL],
+      ["deck", "Jet Synchron", 2, null],
+      ["gy", "Snake-Eye Ash", 2, null],
+      ["gy", "Snake-Eyes Poplar", 2, null],
     ],
   },
   {
@@ -638,29 +662,29 @@ for (const { from, mine, make, picks = [], expected } of [
     },
     make: ["xyz-summon", "me extra 0"],
     picks: ["Vorse Raider"],
-    expected: [["extra", "Number 39: Utopia", 2]],
+    expected: [["extra", "Number 39: Utopia", 2, null]],
   },
   {
     from: "the Extra Deck, a Link Monster",
     mine: { field: ["Snake-Eye Ash"], extra: ["Linkuriboh"] },
     make: ["link-summon", "me extra 0"],
     picks: ["Snake-Eye Ash"],
-    expected: [["", null, 0]],
+    expected: [["extra", "Linkuriboh", 0, { up: true, pose: "atk" }]],
   },
 ])
-  test(`a zone question's monster and positions are told before they are asked: from ${from}`, async () => {
+  test(`the card that comes to a zone is told before it is there, with how it lies or can be put: from ${from}`, async () => {
     const app = openApp();
     await app.open({ setup: inPlace(mine) });
     const id = move(app.state, ...make);
     const found = await summoned(app, id, picks.map(codeNamed));
-    const inNames = expected.map(([zone, name, count]) => [
-      ...[zone, name && codeNamed(name), count],
+    const inNumbers = expected.map(([zone, name, ...rest]) => [
+      ...[zone, typeof name === "number" ? name : codeNamed(name), ...rest],
     ]);
-    assert.deepEqual(found.sort(), inNames.sort());
+    assert.deepEqual(found.sort(), inNumbers.sort());
     app.close();
   });
 
-test("a move tells its Summon's positions, and none for a monster that goes to Attack Position alone", async () => {
+test("a move tells its Summon's positions, and how a monster lies that nobody chooses one for", async () => {
   const code = codeNamed("Snake-Eye Ash");
   const script = `local s,id=GetID()
 function s.initial_effect(c)
@@ -678,19 +702,23 @@ end`;
   await app.open({ setup: setUp({ mine: { hand } }) });
   const told = async (what, at) => {
     const id = move(app.state, what, `me hand ${at}`);
-    const { moves, positions } = await app.do("look", { move: id });
+    const { moves, positions, lies } = await app.do("look", { move: id });
     assert.ok(moves[id].length > 0);
-    return positions[id];
+    return [positions[id], lies[id]];
   };
-  assert.deepEqual(await told("special-summon", 0), []);
-  assert.deepEqual(await told("normal-summon", 0), []);
-  assert.equal(await told("set", 1), undefined);
-  assert.equal(await told("special-summon", 2), undefined);
+  const lies = { up: true, pose: "atk" };
+  assert.deepEqual(await told("special-summon", 0), [[], lies]);
+  assert.deepEqual(await told("normal-summon", 0), [[], lies]);
+  const set = { up: false, pose: "def" };
+  assert.deepEqual(await told("set", 0), [[], set]);
+  assert.deepEqual(await told("set", 1), [undefined, undefined]);
+  assert.deepEqual(await told("special-summon", 2), [undefined, undefined]);
   await app.do("answer", {
     ids: [move(app.state, "special-summon", "me hand 0")],
   });
-  const { code: of, positions } = await unasked(app, "positions");
-  assert.deepEqual({ code: of, positions }, NONE);
+  assert.deepEqual(toldIn(await unasked(app, "positions")), {
+    ...{ code, positions: [], lies },
+  });
   app.close();
 });
 
@@ -735,8 +763,9 @@ test("positions that can't be found out are told as that, once, and never for a 
   await toZone();
   zones = 0;
   const { question } = app.state;
-  const { code, positions } = await unasked(app, "positions");
-  assert.deepEqual({ code, positions }, { code: null, positions: null });
+  assert.deepEqual(toldIn(await unasked(app, "positions")), {
+    ...{ code: null, positions: null, lies: null },
+  });
   assert.equal(zones, 1);
   assert.deepEqual(app.state.question, question);
   assert.ok(app.inbox.every(({ t, n }) => t !== "positions" || n > quick.n));
@@ -894,6 +923,30 @@ end`;
   assert.deepEqual(unread(), []);
   await app.do("redo");
   assert.equal(unread().length, 1);
+  app.close();
+});
+
+test("a card whose facts can't be read is left out and logged by its number, and the game goes on", async () => {
+  const [one, broken, other] = [
+    ...["Dark Hole", "Snake-Eye Ash", "Triple Tactics Talent"].map(codeNamed),
+  ];
+  const logged = [];
+  // It isn't in the game, so only its facts are ever read.
+  const app = openApp({
+    ...refreshed(broken, { script: ["words of a script"] }),
+    log: (words) => logged.push(words),
+  });
+  await app.open({ setup: setUp({ mine: { hand: ["Dark Hole"] } }) });
+  const codes = [one, broken, other];
+  const { cards } = await app.ask({ t: "effects", game: "a game", codes });
+  assert.deepEqual(
+    cards.map(({ code }) => code),
+    [one, other],
+  );
+  assert.equal(logged.length, 1);
+  assert.ok(logged[0].includes(String(broken)));
+  assert.doesNotMatch(logged[0], /words of|not a function/);
+  assert.equal((await app.do("answer", { ids: ["end"] })).t, "state");
   app.close();
 });
 

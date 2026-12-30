@@ -145,6 +145,34 @@ test("what a question says of an effect is told only of a card in sight", () => 
     );
 });
 
+test("a card that comes to a zone has its number only when it is in sight before or after", () => {
+  const sight = createSight(setup);
+  sight.groups([]);
+  sight.board(START);
+  const [up, set] = [
+    { up: true, pose: null },
+    { up: false, pose: null },
+  ];
+  for (const [what, card, seat, lies, told] of [
+    ["Set unseen from the other Deck", "a", 1, set, false],
+    ["the same, face-up", "a", 1, up, true],
+    ["Set on one's own side, from one's own Deck", "top", 0, set, true],
+    ["Set on the other side, from one's own hand", "mine", 1, set, true],
+    ["Set from the other hand", "theirs", 1, set, false],
+    ["made, face-up", null, 1, up, true],
+    ["made, face-down", null, 1, set, false],
+  ]) {
+    const coming = { card, code: 100, place: place("st", seat), lies };
+    assert.equal(sight.code(coming), told ? 100 : null, what);
+    // One who sees both seats is told every one.
+    const all = createSight({ ...setup, sees: [0, 1] });
+    assert.equal(all.code(coming), 100, what);
+  }
+  // The one who chooses its position is told which monster it is, as the question itself says.
+  const chosen = { card: null, code: 100, place: null, lies: null };
+  assert.equal(sight.code(chosen), 100);
+});
+
 test("a question for the other seat is only waited for, and one's own names no hidden card", () => {
   const sight = createSight(setup);
   sight.groups([]);

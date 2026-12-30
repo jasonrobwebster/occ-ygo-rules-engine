@@ -19,7 +19,7 @@ import {
   text,
 } from "./shapes.mjs";
 
-export const VERSION = 6;
+export const VERSION = 7;
 /** The version of a kept game, which apps hold on to for years. It goes up only when the shape of one changes. */
 export const KEPT_VERSION = 1;
 
@@ -538,6 +538,8 @@ const toChoose = also(
   (list) => list.length !== 1,
   "has one position, which is no choice",
 );
+/** How a card will lie, in the board's own words. */
+const lies = object({ up: flag, pose });
 const said = (t, keys, maybe) => object({ t: is(t), ...keys }, maybe);
 /** From the program to the app. `re` is left out when nothing was asked. */
 export const REPLIES = {
@@ -568,22 +570,34 @@ export const REPLIES = {
       step <= steps,
     "has groups that don't follow its base, or a step past its last",
   ),
-  looked: said(
-    "looked",
-    {
-      ...{ game, n, moves: mapOf(choiceId, many(nextChoice), CAPS.many) },
-      positions: mapOf(choiceId, toChoose, CAPS.many),
-    },
-    { re: count },
+  looked: also(
+    said(
+      "looked",
+      {
+        ...{ game, n, moves: mapOf(choiceId, many(nextChoice), CAPS.many) },
+        positions: mapOf(choiceId, toChoose, CAPS.many),
+        lies: mapOf(choiceId, lies, CAPS.many),
+      },
+      { re: count },
+    ),
+    ({ positions, lies: told }) =>
+      Object.keys(told).every(
+        (id) => Object.hasOwn(positions, id) && positions[id].length === 0,
+      ),
+    "says how a card lies whose position is chosen, or isn't known",
   ),
   named: said("named", { game, n, effect: oneEffect }),
   positions: also(
     said("positions", {
       ...{ game, n, code: nullOr(code) },
-      positions: nullOr(toChoose),
+      ...{ positions: nullOr(toChoose), lies: nullOr(lies) },
     }),
-    ({ code: of, positions }) => (of !== null) === positions?.length > 0,
-    "names a monster with no positions, or positions with no monster",
+    ({ code: of, positions, lies: told }) => {
+      if (positions?.length > 0) return of !== null && told === null;
+      // A card may be told by how it lies alone, and never by its number alone.
+      return told === null ? of === null : positions !== null;
+    },
+    "mixes a choice of positions with how a card lies, or has a card with neither",
   ),
   effects: said("effects", {
     re: count,

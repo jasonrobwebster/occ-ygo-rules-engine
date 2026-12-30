@@ -237,7 +237,10 @@ test("a trigger's effect comes after its board and with that board's number, and
 
 test("positions that hang are told by the next host as unknown, with the number of the board the app has", () => {
   const { keeper, told, hosts, clock } = opened();
-  const unknown = { t: "positions", game: "g", code: null, positions: null };
+  const unknown = {
+    ...{ t: "positions", game: "g" },
+    ...{ code: null, positions: null, lies: null },
+  };
   keeper.take(answer(3, 1));
   hosts[0].answers("answer", state(2, ["one"]));
   told.splice(0);

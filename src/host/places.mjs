@@ -30,6 +30,12 @@ export function placeOf(seat, location, sequence) {
   return at(PILES[location] ?? "deck", 0, sequence);
 }
 
+/** Whether two places on the field are one zone. The seat of a shared zone is only that of whoever counts it. */
+export const isSameZone = (a, b) =>
+  a.zone === b.zone &&
+  a.slot === b.slot &&
+  (a.zone === "emz" || a.seat === b.seat);
+
 /** The zones a mask leaves free. A set bit is a zone that can't be used, and the second half is the other seat's. */
 export function freeZones(mask, player) {
   const zones = [];

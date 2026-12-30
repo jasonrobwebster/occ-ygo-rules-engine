@@ -231,14 +231,17 @@ export const replies = {
     {
       ...{ t: "looked", re: 7, game, n },
       moves: { "activate:0": [pick], "set:0": [] },
-      positions: { "special:0": ["atk", "def"] },
+      positions: { "special:0": ["atk", "def"], "special:1": [] },
+      lies: { "special:1": { up: true, pose: "atk" } },
     },
   ],
   named: [{ t: "named", game, n, effect }],
   positions: [
-    { code: 16178681, positions: ["atk", "def"] },
-    { code: null, positions: [] },
-    { code: null, positions: null },
+    { code: 16178681, positions: ["atk", "def"], lies: null },
+    { code: 98978921, positions: [], lies: { up: true, pose: "atk" } },
+    { code: null, positions: [], lies: { up: false, pose: null } },
+    { code: null, positions: [], lies: null },
+    { code: null, positions: null, lies: null },
   ].map((told) => ({ t: "positions", game, n, ...told })),
   effects: [
     {
