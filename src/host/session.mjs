@@ -11,7 +11,7 @@ import { HINT, LOCATION as L, MESSAGE as M } from "../engine/numbers.mjs";
 import { effectOf } from "../events/numbers.mjs";
 import { cardsOf } from "../messages/setup.mjs";
 import { Missing } from "./book.mjs";
-import { over, questionOf } from "./questions.mjs";
+import { monsterZoneOf, over, questionOf } from "./questions.mjs";
 import { sumOf } from "./sum.mjs";
 
 /** The most answers one game may have. A loop that answers itself for ever ends here too. */
@@ -496,6 +496,28 @@ export async function openSession({
       }
     });
 
+  /**
+   * Which monster takes which positions once a trial's zone was given: `{ code, positions }`, the list being empty when
+   * none is asked, and null when something else is asked first.
+   */
+  function* afterZone(trial) {
+    for (;;) {
+      yield;
+      const none = { code: null, positions: [] };
+      if (trial.ended || has(trial.messages, M.MOVE)) return none;
+      const asked = line.ask(trial.prompt);
+      const { as, kind, seat, code, choices } = asked.question;
+      const position = as === "position";
+      if (kind === "open" || (position && asked.alone !== null)) return none;
+      // One who is asked for the zone may see that question, and not another seat's.
+      if (position && seat === line.asked.question.seat)
+        return { code, positions: choices.map(({ value }) => value) };
+      const ids = position ? null : own(asked);
+      if (ids === null) return { code: null, positions: null };
+      answerDuel(trial, asked.read({ ids }));
+    }
+  }
+
   let base = -1;
   await supplied(() => {
     answers = [];
@@ -553,8 +575,9 @@ export async function openSession({
     /** Opens the spare duel, so that the next way back or look ahead needn't wait for it. In parts. */
     prepare: () => inParts(readySpare),
     /**
-     * The choices of the question that would follow a move, tried on a second duel. None when a card has moved by then,
-     * as after a cost: that question is asked on a board that isn't this one.
+     * What would follow a move, tried on a second duel: `{ choices, positions }`. The choices are the next question's, and
+     * none when a card has moved by then, as after a cost: that question is asked on a board that isn't this one. When it
+     * asks for a monster's zone, the positions are those to choose from after it. They are null when nobody knows of any.
      */
     look: (id) =>
       trying(
@@ -564,15 +587,32 @@ export async function openSession({
         function* (trial) {
           for (;;) {
             yield;
-            if (trial.ended || has(trial.messages, M.MOVE)) return [];
+            if (trial.ended || has(trial.messages, M.MOVE))
+              return { choices: [], positions: null };
             const asked = line.ask(trial.prompt);
             const { question, read } = asked;
             const ids = question.kind === "respond" ? own(asked) : null;
-            if (ids === null) return question.choices ?? question.moves ?? [];
-            answerDuel(trial, read({ ids }));
+            if (ids !== null) {
+              answerDuel(trial, read({ ids }));
+              continue;
+            }
+            const choices = question.choices ?? question.moves ?? [];
+            const zone = monsterZoneOf(question);
+            if (zone === null) return { choices, positions: null };
+            answerDuel(trial, read({ ids: [zone] }));
+            const { positions } = yield* afterZone(trial);
+            return { choices, positions };
           }
         },
       ),
+    /** What afterZone finds for the zone question that is asked now. Every zone gives the same, so the first is tried. */
+    lookPastZone() {
+      const zone = monsterZoneOf(line.asked.question);
+      return trying(
+        zone === null ? null : line.asked.read({ ids: [zone] }),
+        afterZone,
+      );
+    },
     /**
      * The effect that a yes to the single trigger now offered would activate, or null when the engine doesn't say. Its
      * question names the card alone, and the effect is told only once it is activated.

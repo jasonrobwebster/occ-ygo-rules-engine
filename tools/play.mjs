@@ -12,7 +12,8 @@
 //
 //   --random <count>  how many answers a random player gives after the given ones: 150 for two decks, or else none
 //   --respond on|off  whether the other seat is asked for its responses
-//   --looked          also waits for what each move would ask next and which effect a single trigger is, and prints it
+//   --looked          also waits for what each move would ask next, which effect a single trigger is and which positions
+//                     follow a monster's zone, and prints it
 //   --data <folder>   card files other than dist/out/
 //
 // Each line is { "from": "app" or "program", "message": { ... } }. The same command prints the same lines. It ends with
@@ -23,6 +24,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { dealt, luckOf } from "../example/deal.mjs";
+import { monsterZoneOf } from "../src/host/questions.mjs";
 import { cardsOf, wrongInAsk, wrongInReply } from "../src/messages/index.mjs";
 import { deckCodes, DECKS } from "../test/decks/index.mjs";
 import { MOST_REFUSED, pick } from "../test/player.mjs";
@@ -47,10 +49,12 @@ const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 const print = (from, message) =>
   process.stdout.write(`${JSON.stringify({ from, message })}\n`);
 
-/** How long a trigger's effect is waited for, in milliseconds. It may never be told. */
-const NAMED_MS = 2000;
+/** How long a trigger's effect, or a monster's positions, are waited for, in milliseconds. They may never be told. */
+const TOLD_MS = 2000;
+/** What a message tells of the question itself, and not of a move. */
+const TOLD = { named: "its trigger", positions: "its zone" };
 
-/** The moves of the newest board whose next question isn't known yet, or its trigger, and who waits for that. */
+/** The moves of the newest board whose next question isn't known yet, or one of TOLD, and who waits for that. */
 let unknown = new Set();
 let allKnown = null;
 const known = (ids) => {
@@ -66,14 +70,16 @@ const program = await openInNode({
     if (message.t === "state") {
       const { kind, moves, trigger } = message.question;
       unknown = new Set(kind === "open" ? moves.map(({ id }) => id) : []);
-      if (kind === "options" && trigger) unknown.add("yes");
+      if (kind === "options" && trigger) unknown.add(TOLD.named);
+      if (monsterZoneOf(message.question) !== null) unknown.add(TOLD.positions);
     }
-    if (!["looked", "named"].includes(message.t))
+    const told = TOLD[message.t];
+    if (message.t !== "looked" && told === undefined)
       return print("program", message);
     // When these come depends on this computer's speed, so without --looked they are left out.
     if (!values.looked && message.re === undefined) return;
     print("program", message);
-    known(message.t === "named" ? ["yes"] : Object.keys(message.moves));
+    known(told === undefined ? Object.keys(message.moves) : [told]);
   },
 });
 
@@ -95,8 +101,9 @@ async function play({ setup, answers, random, luck, respond }) {
   const codes = setup.seats.flatMap(cardsOf).map(({ code }) => code);
   const act = async (t, more) => {
     if (values.looked && unknown.size > 0) {
-      const late = unknown.has("yes")
-        ? setTimeout(() => known(["yes"]), NAMED_MS)
+      const told = Object.values(TOLD);
+      const late = told.some((one) => unknown.has(one))
+        ? setTimeout(() => known(told), TOLD_MS)
         : null;
       await new Promise((done) => (allKnown = done));
       clearTimeout(late);

@@ -1,4 +1,4 @@
-# The messages, version 3
+# The messages, version 6
 
 The program is one web worker. An app starts it from an address, posts messages to it and reads the messages it posts back. Nothing else is shared. An app that starts it from a `blob:` address gives the worker the name of the file, `worker.<hash>.js`, since the address no longer says it. No other name is needed, and one that begins with `host:` mustn't be used: the program knows the worker it starts inside itself by that.
 
@@ -6,7 +6,7 @@ The same list, as data, is in [`src/messages/list.mjs`](src/messages/list.mjs), 
 
 ## The rules of the exchange
 
-- **The version comes first.** The app's first message is `hello` with `v: 3`, and the program answers with its own. Another version, or any message before a good `hello`, gets an `error` and nothing else is done with it. A kept game has a version of its own.
+- **The version comes first.** The app's first message is `hello` with `v: 6`, and the program answers with its own. Another version, or any message before a good `hello`, gets an `error` and nothing else is done with it. A kept game has a version of its own.
 - **Every request has an `id`,** a whole number the app picks. What answers it has the same number as `re`. A message that nobody asked for has no `re`.
 - **`game`** is a name the app picks. A worker holds one game, and opening another closes it.
 - **`n`** goes up with every `state` and names its question. A request about a game says which `n` it is about. When that isn't the newest, the answer is the error `stale`.
@@ -41,8 +41,8 @@ The program needs data files, each named by the hash of its bytes, and it checks
 | `close`        | `game`                                                                     | nothing             |
 
 ```jsonl
-{ "t": "hello", "id": 1, "v": 3, "release": "<hash>" }
-{ "t": "hello", "id": 1, "v": 3, "release": "<hash>", "files": "app" }
+{ "t": "hello", "id": 1, "v": 5, "release": "<hash>" }
+{ "t": "hello", "id": 1, "v": 5, "release": "<hash>", "files": "app" }
 { "t": "file", "name": "cards/<hash>.json", "bytes": null }
 { "t": "check", "id": 2, "codes": [16178681, 14558127] }
 { "t": "open", "id": 3, "game": "game-1", "setup": { "...": "see The set-up" } }
@@ -131,29 +131,40 @@ The program needs data files, each named by the hash of its bytes, and it checks
 
 ## From the program to the app
 
-| `t`       | Also has                                                                                                                                |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `hello`   | `v`, `program` (the worker file's own name), `release`                                                                                  |
-| `want`    | `name`: the app should give this file. Only after a `hello` with `files: "app"`                                                         |
-| `checked` | `cant`: `[{ code, why }]`, `why` being `unknown`, `no-script` or `token` (it makes a token that can't be read)                          |
-| `state`   | The question and the board after an answer, below                                                                                       |
-| `looked`  | `game`, `n`, `moves`: for each move's id, the choices of the question that would follow it, or none. Several at a time, and unasked too |
-| `named`   | `game`, `n`, `effect`: which effect the single trigger now offered is. Always unasked, and it may never come                            |
-| `effects` | `cards`: `[{ code, effects }]`, facts about each card's effects, below                                                                  |
-| `error`   | `game` or null, `why`, `words`, and what the kind needs                                                                                 |
+| `t`         | Also has                                                                                                                                                        |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hello`     | `v`, `program` (the worker file's own name), `release`                                                                                                          |
+| `want`      | `name`: the app should give this file. Only after a `hello` with `files: "app"`                                                                                 |
+| `checked`   | `cant`: `[{ code, why }]`, `why` being `unknown`, `no-script` or `token` (it makes a token that can't be read)                                                  |
+| `state`     | The question and the board after an answer, below                                                                                                               |
+| `looked`    | `game`, `n`, `moves`: for each move's id, the choices of the question that would follow it, or none, and `positions`, below. Several at a time, and unasked too |
+| `named`     | `game`, `n`, `effect`: which effect the single trigger now offered is. Always unasked, and it may never come                                                    |
+| `positions` | `game`, `n`, `code`, `positions`: which monster the zone now asked for is for, and which positions it may then choose from. Always unasked                      |
+| `effects`   | `cards`: `[{ code, effects, choices }]`, facts about each card's effects and its choices, below                                                                 |
+| `error`     | `game` or null, `why`, `words`, and what the kind needs                                                                                                         |
 
 ```jsonl
-{ "t": "hello", "re": 1, "v": 3, "program": "worker.<hash>.js", "release": "<hash>" }
+{ "t": "hello", "re": 1, "v": 6, "program": "worker.<hash>.js", "release": "<hash>" }
 { "t": "want", "name": "cards/<hash>.json" }
 { "t": "checked", "re": 2, "cant": [{ "code": 1, "why": "unknown" }] }
-{ "t": "looked", "re": 7, "game": "game-1", "n": 7, "moves": { "activate:0": [{ "id": "card:0", "card": "a2", "code": 20409757, "place": { "zone": "deck", "seat": 0, "slot": 0, "order": 0, "host": null } }], "set:0": [] } }
+{ "t": "looked", "re": 7, "game": "game-1", "n": 7, "moves": { "activate:0": [{ "id": "card:0", "card": "a2", "code": 20409757, "place": { "zone": "deck", "seat": 0, "slot": 0, "order": 0, "host": null } }], "set:0": [] }, "positions": { "special:0": ["atk", "def"] } }
 { "t": "named", "game": "game-1", "n": 7, "effect": { "code": 16178681, "text": 0 } }
-{ "t": "effects", "re": 15, "cards": [{ "code": 14558127, "effects": [{ "text": 0, "kind": "quick", "does": ["negate"], "on": ["chaining"], "from": ["hand"], "own": false, "cost": "discard", "targets": false }] }] }
+{ "t": "positions", "game": "game-1", "n": 7, "code": 16178681, "positions": ["atk", "def"] }
+{ "t": "effects", "re": 15, "cards": [{ "code": 14558127, "effects": [{ "text": 0, "kind": "quick", "does": ["negate"], "on": ["chaining"], "from": ["hand"], "own": false, "cost": "discard", "targets": false }], "choices": [] }, { "code": 25311006, "effects": [], "choices": [[1, 2, 3]] }] }
 ```
 
 **An empty list in `looked`** means that no question follows the move, that a card moves before the next question (as after a cost), or that the move can't be looked at. When the next question is a `respond`, the list has its moves.
 
 **`named`** comes after its `state`, once the program has tried a yes on a second duel. No question waits for it. It never comes when the engine doesn't say, when the try fails or hangs, or when an answer is quicker.
+
+**`positions`** comes after a `state` that asks for one zone with a Monster Zone among its choices, once the program has tried a zone on a second duel. The engine asks for the zone first and the position after it, and this is that later question, told early. The answers are still given in the engine's order.
+
+- `code` is the monster's passcode, and `positions` has two or more of `atk`, `atk-down`, `def` and `def-down`.
+- An empty list means that no position is asked. That is so for a card that isn't a monster or is Set, for a monster with one position, and when a card moves first.
+- Null means that it can't be told, as when the try fails or hangs. `code` is null for both.
+- No question waits for it. It doesn't come when an answer is quicker, or for a question that the app may not see.
+
+**In `looked`, `positions`** says the same of a move whose next question is for such a zone, by the move's id. It may be an empty list. A move that isn't in it is one whose positions nobody knows yet.
 
 ### Facts about effects
 
@@ -171,6 +182,12 @@ The program needs data files, each named by the hash of its bytes, and it checks
 | `targets` | Whether it targets                                                                                                                                      |
 
 Effects that a script has once for each event, with the same words, are one here, with all their events in `on`. Two effects with one `text` differ in something else.
+
+**`choices`** has a list for each time the card's script lets a player choose among the card's own words, in the script's order. The list has the place of each of those words in the card's own list, for everything that the script can offer there. An `options` question with `as: "effect"` offers only what can be chosen at the time, so this says which part of the whole that is.
+
+- A list has two numbers or more, and none twice.
+- What can't be read whole is left out: words that are the engine's own or another card's, a number that is worked out, or a choice that a shared script makes. So `choices` may be short of one.
+- A list whose numbers are all in another is left out too, since a script often has a shorter one for when not all can be chosen. If two lists have the same numbers in another order, both are left out.
 
 ### Errors
 
@@ -268,7 +285,7 @@ After `hung`, `differs` or `engine`, a `state` of the last good board follows wh
 
 ## Questions
 
-All have `kind`, `seat` (who is asked), `card` (whose effect or move it is, or null) and `why`: `tribute`, `discard`, `material`, `target`, `zone` or null. An answer is the `id`s of the choices.
+All have `kind`, `seat` (who is asked), `card` (whose effect or move it is, or null) and `why`: what the choices are picked for, or null. An answer is the `id`s of the choices.
 
 | `kind`    | Also has                                                                                                                              | An answer is                                       |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
@@ -282,6 +299,7 @@ All have `kind`, `seat` (who is asked), `card` (whose effect or move it is, or n
 | `waiting` | nothing: a seat that the app may not see is asked                                                                                     |                                                    |
 | `over`    | `winner`: a seat, or null for a draw                                                                                                  |                                                    |
 
+- **`why`** is `tribute`, `discard`, `material`, `target`, `zone`, `add` (to the hand), `special-summon`, `to-gy`, `banish`, `destroy`, `set`, `return-to-deck`, `return-to-hand` or `equip`. It is null when the engine doesn't say, or says something that has no word here, such as a text of a card's own script. **This list may grow with no new version,** so an app should take a word it doesn't know as null.
 - **A move** is `{ id, do, card, effect }`. `do` is `normal-summon`, `tribute-summon`, `flip-summon`, `special-summon`, `synchro-summon`, `xyz-summon`, `link-summon`, `pendulum-summon`, `set`, `change-position`, `activate`, `activate-effect` or `attack`. A `pendulum-summon` names the Scale's card.
 - **An `effect`** is null or `{ code, text }`: a card's passcode and the place of the words in that card's own list, counted from 0. With the `code` 0, `text` is a number in the engine's own list of words, which EDOPro's programs call the system strings: "add to hand", say. The program has no words for either, and the app finds them.
 - **`trigger`** is true when the engine asks about triggers: several of them in a `respond`, or a single one in a `yes-no`, which names the card and not its effect. Anything else that can be activated is a response. It is false for every other `as`.

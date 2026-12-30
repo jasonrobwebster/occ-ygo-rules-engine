@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EFFECT_DOES, EFFECT_ON } from "../messages/list.mjs";
-import { DOES, effectsOf, ON } from "./effects.mjs";
+import { choicesOf, DOES, effectsOf, ON } from "./effects.mjs";
 
 const CODE = 1234;
 /** The facts of a script whose first function has these lines, with others after it. */
@@ -160,4 +160,65 @@ test("what can't be read is left out", () => {
     [PLAIN],
   );
   assert.deepEqual(effectsOf(CODE, "not a script"), []);
+});
+
+test("a card's choices are the numbers that each offers in all, in the script's order", () => {
+  for (const [what, lines, choices] of [
+    [
+      "effects with their conditions, over several lines",
+      `local op=Duel.SelectEffect(tp,
+		{b1,aux.Stringid(id,1)}, --Destroy secret cards
+		{s.can(e,tp,1) and b2,aux.Stringid(id,2)})`,
+      [[1, 2]],
+    ],
+    [
+      "options in branches, of which the longest has them all",
+      `if b1 and b2 then op=Duel.SelectOption(tp,aux.Stringid(id,3),aux.Stringid(id,4),aux.Stringid(id,5))
+	elseif b1 then op=Duel.SelectOption(tp,aux.Stringid(id,3),aux.Stringid(id,5))
+	else op=Duel.SelectOption(tp,aux.Stringid(id,4))+1 end`,
+      [[3, 4, 5]],
+    ],
+    [
+      "two choices that share a number, and one of them again",
+      `Duel.SelectOption(tp,aux.Stringid(id,2),aux.Stringid(id,1))
+	Duel.SelectEffect(1-tp,{true,aux.Stringid(${CODE},2)},{b,aux.Stringid(${CODE},3)})
+	Duel.SelectOption(tp,aux.Stringid(id,2),aux.Stringid(id,1))`,
+      [
+        [2, 1],
+        [2, 3],
+      ],
+    ],
+    [
+      "the same numbers in another order, so neither is sure",
+      `Duel.SelectOption(tp,aux.Stringid(id,1),aux.Stringid(id,2))
+	Duel.SelectOption(tp,aux.Stringid(id,2),aux.Stringid(id,1))`,
+      [],
+    ],
+    ...[
+      ["the engine's own words", "aux.Stringid(id,1),1131"],
+      ["another card's words", "aux.Stringid(id,1),aux.Stringid(77,2)"],
+      ["a number that is worked out", "aux.Stringid(id,1),aux.Stringid(id,n)"],
+      ["a list that is worked out", "table.unpack(ops)"],
+      ["one alone", "aux.Stringid(id,1)"],
+      ["one twice", "aux.Stringid(id,1),aux.Stringid(id,1)"],
+    ].map(([name, list]) => [name, `Duel.SelectOption(tp,${list})`, []]),
+    [
+      "an effect that isn't written in place",
+      "Duel.SelectEffect(tp,{b1,aux.Stringid(id,1)},{b2,aux.Stringid(id,2)},more)",
+      [],
+    ],
+    [
+      "a comment",
+      "--Duel.SelectOption(tp,aux.Stringid(id,1),aux.Stringid(id,2))",
+      [],
+    ],
+  ])
+    assert.deepEqual(
+      choicesOf(
+        CODE,
+        `local s,id=GetID()\nfunction s.op(e,tp)\n\t${lines}\nend`,
+      ),
+      choices,
+      what,
+    );
 });

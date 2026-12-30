@@ -4,13 +4,13 @@
 //
 // What crosses between the keeper and the host:
 //
-//   to the host    { avoid: [key] }            first of all: moves and triggers that hung while looked ahead at
+//   to the host    { avoid: [key] }            first of all: what hung while it was looked ahead at
 //                  { ask: message }            one of the app's messages, with an id and an `n` of the host's own
 //                  { file: { name, bytes } }   a file from the app
 //   from the host  { ready: true }             once, when it can listen
 //                  { want: name }              it needs a file from the app
 //                  { say: message, kept }      a message for the app; with a `state`, the kept game whatever was hidden
-//                  { begin: key or null }      it begins one answer (null), or looks ahead at a move or a trigger's Yes
+//                  { begin: key or null }      it begins one answer (null), or looks ahead at a move, a trigger's Yes or a zone
 //                  { end: true }               what it began has ended
 //                  { fetching: true or false } it waits for files, which doesn't count as its own time
 //                  { done: id }                all that this ask led to has been said

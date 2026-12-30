@@ -24,11 +24,23 @@ const chance = (count) => ({
   selects: [{ ...at(HANDTRAP, L.HAND, 2), description: 0n }],
 });
 
+/** One zone for a monster, the first two Main Monster Zones being free. */
+const MONSTER_ZONE = {
+  ...{ type: M.SELECT_PLACE, player: 0, count: 1 },
+  field_mask: 0xfffffffc,
+};
+const positions = (bits) => ({
+  ...{ type: M.SELECT_POSITION, player: 0, code: MONSTER, positions: bits },
+});
+const MOVED = { type: M.MOVE, card: MONSTER };
+
 /** What the engine says after each run of answers, by those answers. */
 const SAID = {
   "": [
     board({
+      summons: [at(MONSTER, L.HAND, 1)],
       special_summons: [at(MONSTER, L.HAND, 1)],
+      monster_sets: [at(MONSTER, L.HAND, 1)],
       activates: [{ ...at(SCALE, L.HAND, 0), description: 1160n }],
     }),
   ],
@@ -67,8 +79,16 @@ const SAID = {
   "special pick pass": [chance(0x7f)],
   "special pick pass pass": [chance(1)],
   "special pick pass pass pass": [board()],
+  // A monster whose zone is asked for, then its position after a question that has one answer, and one that just moves.
+  summon: [MONSTER_ZONE],
+  "summon zone": [{ ...chance(1), selects: [] }],
+  "summon zone pass": [positions(5)],
+  set: [MONSTER_ZONE],
+  "set zone": [MOVED, board()],
 };
 const nameOf = (response) => {
+  if (response.action === 0) return "summon";
+  if (response.action === 3) return "set";
   if (response.action === 5) return "place";
   if (response.action === 1) return "special";
   if (response.places) return "zone";
@@ -224,13 +244,13 @@ test("looking ahead gives the choices of the question that follows, cards in pil
   const game = await openGame(core);
   for (const { id } of game.view().question.moves) {
     const view = game.view();
-    const choices = await whole(game.look(id));
+    const { choices } = await whole(game.look(id));
     assert.deepEqual(game.view(), view);
     await game.do(answer(id));
     assert.deepEqual(choices, game.view().question.choices);
     await game.do({ t: "back" });
   }
-  const paid = await whole(game.look("special:0"));
+  const { choices: paid } = await whole(game.look("special:0"));
   assert.deepEqual(
     paid.map(({ card, code, place }) => [card, code, place.zone]),
     [
@@ -253,11 +273,45 @@ test("a change may come after any part of looking ahead, and leaves nothing open
     look.close();
     await game.do({ t: "back" });
     assert.equal(game.view().question.kind, "open");
-    assert.equal((await whole(game.look("special:0"))).length, 2);
+    assert.equal((await whole(game.look("special:0"))).choices.length, 2);
     game.close();
     assert.equal(core.open(), 0);
     if (done) assert.ok(parts > 5, `only ${parts} parts`);
   }
+});
+
+test("a monster's positions are found past its zone, from the move and from the zone question alike", async () => {
+  const core = falseCore();
+  const game = await openGame(core);
+  await assert.rejects(whole(game.lookPastZone()), { name: "Refused" });
+  for (const [id, code, positions] of [
+    ["summon:0", MONSTER, ["atk", "def"]],
+    ["monster-set:0", null, []],
+  ]) {
+    const { positions: early } = await whole(game.look(id));
+    assert.deepEqual(early, positions);
+    await game.do(answer(id));
+    const view = game.view();
+    const found = await whole(game.lookPastZone());
+    assert.deepEqual(found, { code, positions });
+    assert.deepEqual(game.view(), view);
+    await game.do({ t: "back" });
+  }
+  // A zone for a Spell, and a question that asks for no zone.
+  for (const id of ["activate:0", "special:0"]) {
+    assert.equal((await whole(game.look(id))).positions, null);
+    await game.do(answer(id));
+    await assert.rejects(whole(game.lookPastZone()), { name: "Refused" });
+    await game.do({ t: "back" });
+  }
+  // An answer may come in the middle of it.
+  await game.do(answer("summon:0"));
+  const look = game.lookPastZone();
+  await look.part();
+  await game.do({ t: "back" });
+  look.close();
+  game.close();
+  assert.equal(core.open(), 0);
 });
 
 test("a question says which effect it is inside, from the engine's word that it was activated", async () => {

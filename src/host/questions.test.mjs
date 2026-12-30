@@ -8,6 +8,7 @@ import {
   OPCODE as O,
   TYPE,
 } from "../engine/numbers.mjs";
+import { WHYS } from "../messages/list.mjs";
 import { questionOf } from "./questions.mjs";
 
 const ask = (prompt, about = {}) =>
@@ -63,6 +64,40 @@ test("Levels must make the total, with either number of a card that has two", ()
   assert.ok(taken(least, "card:2"));
   // With one to spare.
   assert.ok(!taken(least, "card:0", "card:2"));
+});
+
+test("a pick has a word for what it is for, and none when the engine's number doesn't say", () => {
+  const prompts = [
+    { type: M.SELECT_CARD, min: 1, max: 1, selects: cards("n", [0]) },
+    {
+      ...{ type: M.SELECT_UNSELECT_CARD, can_finish: false, min: 1, max: 1 },
+      ...{ select_cards: cards("n", [0]), unselect_cards: [] },
+    },
+  ];
+  for (const [why, ...hints] of [
+    ["tribute", 500, 531],
+    ["discard", 501],
+    ["destroy", 502],
+    ["banish", 503],
+    ["to-gy", 504],
+    ["return-to-hand", 505],
+    ["add", 506],
+    ["return-to-deck", 507],
+    ["special-summon", 509],
+    ["set", 510],
+    ["material", 511, 512, 513, 533],
+    ["target", 516, 549, 551],
+    ["equip", 518],
+    ["zone", 569, 570, 571],
+    // "A face-up card", a number with no word, a text of a card's own script, and nothing said.
+    [null, 514, 508, (7 << 20) | 3, null],
+  ]) {
+    // A word that isn't on the list would never leave the program.
+    assert.ok(why === null || WHYS.includes(why), why);
+    for (const hint of hints)
+      for (const prompt of prompts)
+        assert.equal(ask(prompt, { hint }).question.why, why, `${hint}`);
+  }
 });
 
 test("an order is given back as each card's place in it", () => {

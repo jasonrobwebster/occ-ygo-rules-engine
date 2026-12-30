@@ -38,7 +38,7 @@ npm run test:apart    # copies the committed files elsewhere, and does all of th
 | `src/files/`                    | A data file by its hash                                                           |
 | `src/host/`                     | The game: questions, answers, going back, and looking ahead                       |
 | `src/events/`                   | Where each card is, and what happened                                             |
-| `src/scripts/`                  | Reading a card's script: plain facts about its effects, and nothing of its text   |
+| `src/scripts/`                  | Reading a card's script: facts about its effects and choices, none of its text    |
 | `src/keeper/`, `src/worker.mjs` | What the app starts. It holds the game, and ends a card's script that never ends  |
 | `tools/`                        | Fetching, building, and in `tools/cards/` the card files                          |
 | `example/`                      | A bare page that plays through messages, and how to start it in a sandboxed frame |

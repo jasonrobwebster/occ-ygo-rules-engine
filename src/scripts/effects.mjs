@@ -1,6 +1,6 @@
 // Plain facts about a card's activated effects, read from its script: what each does, what sets it off, where it works
-// from. They are words of the written list and numbers. Nothing of a script's text or its comments ever comes out of
-// here, and what can't be read for sure is left out.
+// from, and what its choices offer. They are words of the written list and numbers. Nothing of a script's text or its
+// comments ever comes out of here, and what can't be read for sure is left out.
 import { argumentsAt, callsOf, withoutComments } from "./lua.mjs";
 
 /** What an effect does, by the script's own name for it. The words are the written list's, and so are those of `ON`. */
@@ -325,4 +325,37 @@ export function effectsOf(code, text) {
       same.facts[key] = [...new Set([...same.facts[key], ...facts[key]])];
   }
   return found.map(({ facts }) => facts);
+}
+
+/**
+ * The place of what one argument of a choice offers, or undefined. `Duel.SelectOption` is given the words themselves, and
+ * `Duel.SelectEffect` a table each: whether it can be chosen, and its words.
+ */
+function offeredIn(code, one) {
+  if (!one.startsWith("{")) return placeOf(code, one);
+  const { list, end } = argumentsAt(one, 1);
+  return end === one.length ? placeOf(code, list[1] ?? "") : undefined;
+}
+
+/**
+ * The numbers that each choice in a card's script offers in all, in the script's order. One is left out when it can't be
+ * read whole, when it isn't in the card's own words, or when another has all of its numbers: a script has a shorter list
+ * for when not all can be chosen. The same numbers in two orders are both left out, since neither is sure.
+ */
+export function choicesOf(code, text) {
+  const lists = callsOf(withoutComments(text), "Duel\\.Select(?:Effect|Option)")
+    .map(([, ...offered]) => offered.map((one) => offeredIn(code, one)))
+    .filter(
+      (list) =>
+        list.length > 1 &&
+        list.every(Number.isSafeInteger) &&
+        new Set(list).size === list.length,
+    );
+  const once = [...new Map(lists.map((list) => [list.join(), list])).values()];
+  return once.filter(
+    (list) =>
+      !once.some(
+        (other) => other !== list && list.every((one) => other.includes(one)),
+      ),
+  );
 }

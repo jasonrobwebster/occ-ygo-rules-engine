@@ -235,6 +235,23 @@ test("a trigger's effect comes after its board and with that board's number, and
   assert.deepEqual(told, [named(3)]);
 });
 
+test("positions that hang are told by the next host as unknown, with the number of the board the app has", () => {
+  const { keeper, told, hosts, clock } = opened();
+  const unknown = { t: "positions", game: "g", code: null, positions: null };
+  keeper.take(answer(3, 1));
+  hosts[0].answers("answer", state(2, ["one"]));
+  told.splice(0);
+  hosts[0].says({ begin: "a zone" });
+  clock.pass(LIMIT_MS);
+  assert.deepEqual([told, hosts.length], [[], 2]);
+  const [, next] = hosts;
+  next.says({ ready: true });
+  assert.deepEqual(next.got[0], { avoid: ["a zone"] });
+  next.answers("open", state(1, ["one"]));
+  next.says({ say: { ...unknown, n: 1 } });
+  assert.deepEqual(told, [{ ...unknown, n: 2 }]);
+});
+
 test("a game that hangs while it is opened or brought back is given up, not tried for ever", () => {
   const { keeper, told, hosts, clock } = opened();
   keeper.take(answer(3, 1));

@@ -21,15 +21,27 @@ const TRIGGERS = 0x7f;
 /** The engine's words for a single trigger: "Activate the Trigger Effect?", and none at the start of some phases. */
 const TRIGGER_WORDS = [221n, 0n];
 
-/** What the engine says it is picking for, as far as the messages have a word for it. */
+/**
+ * What the engine says it is picking for, as far as the messages have a word for it. The numbers are the scripts' own
+ * HINTMSG constants. 514, "a face-up card", has none, since it doesn't say what for.
+ */
 const WHY = {
   500: "tribute",
   531: "tribute",
   501: "discard",
+  502: "destroy",
+  503: "banish",
+  504: "to-gy",
+  505: "return-to-hand",
+  506: "add",
+  507: "return-to-deck",
+  509: "special-summon",
+  510: "set",
   511: "material",
   512: "material",
   513: "material",
   533: "material",
+  518: "equip",
   516: "target",
   549: "target",
   551: "target",
@@ -616,6 +628,13 @@ export function questionOf(prompt, about) {
       );
     }
   }
+}
+
+/** The first Monster Zone among the choices of a question for one zone, by its id, or null. */
+export function monsterZoneOf({ kind, count, choices }) {
+  if (kind !== "zones" || count !== 1) return null;
+  const zone = choices.find(({ place }) => ["mz", "emz"].includes(place.zone));
+  return zone?.id ?? null;
 }
 
 export const over = (winner) => ({

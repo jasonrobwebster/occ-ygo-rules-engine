@@ -19,7 +19,7 @@ import {
   text,
 } from "./shapes.mjs";
 
-export const VERSION = 3;
+export const VERSION = 6;
 /** The version of a kept game, which apps hold on to for years. It goes up only when the shape of one changes. */
 export const KEPT_VERSION = 1;
 
@@ -72,8 +72,12 @@ export const REASONS = [
   ...["cost", "effect", "battle", "rule", "destroy", "tribute"],
   ...["discard", "material", "summon", "return"],
 ];
-/** What a question picks for. */
-export const WHYS = ["tribute", "discard", "material", "target", "zone"];
+/** What a question picks for. This list may grow with no new VERSION: an app takes a word it doesn't know as null. */
+export const WHYS = [
+  ...["tribute", "discard", "material", "target", "zone"],
+  ...["add", "special-summon", "to-gy", "banish", "destroy", "set"],
+  ...["return-to-deck", "return-to-hand", "equip"],
+];
 /** The values of a position question. */
 export const POSITIONS = ["atk", "atk-down", "def", "def-down"];
 /** How a card's effect is activated. */
@@ -528,6 +532,12 @@ export const ERRORS = Object.fromEntries(
   ]),
 );
 
+/** The positions a monster may choose from: none, or two or more. */
+const toChoose = also(
+  listOf(oneOf(POSITIONS), POSITIONS.length),
+  (list) => list.length !== 1,
+  "has one position, which is no choice",
+);
 const said = (t, keys, maybe) => object({ t: is(t), ...keys }, maybe);
 /** From the program to the app. `re` is left out when nothing was asked. */
 export const REPLIES = {
@@ -560,14 +570,30 @@ export const REPLIES = {
   ),
   looked: said(
     "looked",
-    { game, n, moves: mapOf(choiceId, many(nextChoice), CAPS.many) },
+    {
+      ...{ game, n, moves: mapOf(choiceId, many(nextChoice), CAPS.many) },
+      positions: mapOf(choiceId, toChoose, CAPS.many),
+    },
     { re: count },
   ),
   named: said("named", { game, n, effect: oneEffect }),
+  positions: also(
+    said("positions", {
+      ...{ game, n, code: nullOr(code) },
+      positions: nullOr(toChoose),
+    }),
+    ({ code: of, positions }) => (of !== null) === positions?.length > 0,
+    "names a monster with no positions, or positions with no monster",
+  ),
   effects: said("effects", {
     re: count,
     cards: listOf(
-      object({ code, effects: listOf(effectFacts, CAPS.list) }),
+      object({
+        code,
+        effects: listOf(effectFacts, CAPS.list),
+        // The numbers that each choice in the script offers in all.
+        choices: listOf(listOf(count, CAPS.list, 2), CAPS.list),
+      }),
       CAPS.codes,
     ),
   }),

@@ -31,7 +31,7 @@ const partAt = (value, path) => path.reduce((one, key) => one[key], value);
 /** Objects whose keys are data, so one fewer is still right. */
 const isMap = (path) =>
   ["counters", "values"].includes(path.at(-1)) ||
-  (path.at(-1) === "moves" && path.length === 1) ||
+  (["moves", "positions"].includes(path.at(-1)) && path.length === 1) ||
   (path.at(-1) === "cards" && path.at(-2) === "files");
 
 test("there is a sample of everything in the list", () => {
@@ -136,8 +136,21 @@ test("the caps are the written ones", () => {
   assert.equal(isAsk(withAnswers(5001)), false);
 });
 
-test("the messages are at version 3, and a kept game is still at version 1", () => {
-  assert.deepEqual([VERSION, KEPT_VERSION], [3, 1]);
+test("positions are a choice and name their monster, and nobody when there are none", () => {
+  const [said] = replies.positions;
+  for (const [code, positions, fits] of [
+    [1, ["atk", "def"], true],
+    [1, [], false],
+    [1, null, false],
+    [null, ["atk", "def"], false],
+    [1, ["atk"], false],
+    [1, ["atk", "up"], false],
+  ])
+    assert.equal(isReply({ ...said, code, positions }), fits);
+});
+
+test("the messages are at version 6, and a kept game is still at version 1", () => {
+  assert.deepEqual([VERSION, KEPT_VERSION], [6, 1]);
   const [, given] = asks.open;
   for (const [v, fits] of [
     [1, true],
@@ -151,6 +164,23 @@ test("facts may be asked for 600 cards at once", () => {
   const withCodes = (size) => ({ ...effects, codes: Array(size).fill(1) });
   assert.equal(isAsk(withCodes(600)), true);
   assert.equal(isAsk(withCodes(601)), false);
+});
+
+test("a card's choices are lists of two numbers or more, and never words", () => {
+  const [said] = replies.effects;
+  const withChoices = (choices) =>
+    isReply({ ...said, cards: [{ ...said.cards[0], choices }] });
+  for (const good of [
+    [],
+    [[1, 2]],
+    [
+      [0, 3, 4],
+      [1, 2],
+    ],
+  ])
+    assert.equal(withChoices(good), true, JSON.stringify(good));
+  for (const bad of [[[]], [[1]], [[1, "2"]], [[1, -2]], [1, 2], null])
+    assert.equal(withChoices(bad), false, JSON.stringify(bad));
 });
 
 test("a set-up that can't be dealt is refused", () => {
@@ -274,9 +304,9 @@ test("the version comes first", () => {
   const door = createDoor();
   refused(door.take(answer), "order", answer.id);
   // Another version is told as one, even when its hello has another shape.
-  const older = door.take({ ...hello, v: 2, more: 1 });
+  const older = door.take({ ...hello, v: 5, more: 1 });
   refused(older, "version", hello.id);
-  assert.match(older.words, /version 3/);
+  assert.match(older.words, /version 6/);
   refused(door.take({ t: "hello", id: 3 }), "version", 3);
   refused(door.take({ ...hello, release: "../x" }), "shape", hello.id);
   refused(door.take(answer), "order", answer.id);
@@ -287,6 +317,6 @@ test("the version comes first", () => {
   for (const odd of [null, undefined, 5, "hello", [], { t: "toString" }])
     refused(door.take(odd), "shape", undefined);
 
-  refused(door.take({ ...hello, v: 4 }), "version", hello.id);
+  refused(door.take({ ...hello, v: 7 }), "version", hello.id);
   refused(door.take(answer), "order", answer.id);
 });

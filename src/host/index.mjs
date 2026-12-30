@@ -5,15 +5,16 @@
 // What it says to the keeper, beside what is for the app:
 //
 //   { say: message, kept }      a message for the app; with a `state`, the kept game when the app itself can't have it
-//   { begin: key or null }      it begins one answer (null), or looks ahead at a move or at a trigger's Yes
+//   { begin: key or null }      it begins one answer (null), or looks ahead at a move, a trigger's Yes or a zone
 //   { end: true }               what it began has ended
 //   { fetching: true or false } it waits for files, which isn't time spent in a script
 //   { done: id }                all that this message led to has been said
 import { createReader } from "../events/index.mjs";
 import { createFiles } from "../files/index.mjs";
 import { cardsOf, KEPT_VERSION, VERSION } from "../messages/index.mjs";
-import { effectsOf } from "../scripts/effects.mjs";
+import { choicesOf, effectsOf } from "../scripts/effects.mjs";
 import { createBook } from "./book.mjs";
+import { monsterZoneOf } from "./questions.mjs";
 import { openSession } from "./session.mjs";
 import { createSight } from "./sight.mjs";
 
@@ -58,8 +59,9 @@ const keyOf = ({ card, do: what, effect }) =>
  * - `startCore(files)` gives a started engine. `files` is createFiles', whose `engine()` has its bytes;
  * - `load(name)` gives a data file's bytes, or null (createFiles), and `engine` is the hash of the engine's own;
  * - `send` takes what is said, as above;
- * - `avoid` lists moves and triggers, by the keys `begin` gave, that hung an earlier host while looked ahead at. A move
- *   is then offered without choices, and nothing is said of a trigger's effect;
+ * - `avoid` lists moves, triggers and zone questions, by the keys `begin` gave, that hung an earlier host while looked
+ *   ahead at. A move is then offered without choices, nothing is said of a trigger's effect, and a monster's positions
+ *   are said to be unknown;
  * - `program` is the worker file's own name, and `log` takes words about a script that has an error.
  */
 export function createHost({
@@ -174,11 +176,11 @@ export function createHost({
   // ----------------------------------------------------------- looking ahead
 
   /**
-   * The moves still to try, or the single trigger whose effect is still to be found, and the choices found that aren't
-   * sent yet. A new object for each state.
+   * The moves still to try, or the one thing to find out about a single trigger or a zone question, and what was found of
+   * moves and isn't sent yet. A new object for each state.
    */
   let ahead = null;
-  /** What is being looked ahead at and isn't done: `{ at, parts }`, `at` being a move, a trigger, or null for the spare duel. */
+  /** What is being looked ahead at and isn't done: `{ at, parts }`, `at` being a move, a question, or null for the spare duel. */
   let trial = null;
 
   function leaveTrial() {
@@ -192,6 +194,11 @@ export function createHost({
     leaveTrial();
     const { kind } = sight.question(question);
     const moves = kind === "open" ? question.moves : [];
+    let first = null;
+    // Several triggers are moves, which say their effects themselves.
+    if (kind === "options" && question.trigger) first = nameTrigger;
+    else if (kind === "zones" && monsterZoneOf(question) !== null)
+      first = tellPositions;
     const hand = new Set(
       session
         .view()
@@ -203,8 +210,7 @@ export function createHost({
         ...moves.filter(({ card }) => hand.has(card)),
         ...moves.filter(({ card }) => !hand.has(card)),
       ],
-      // Several triggers are moves, which say their effects themselves.
-      trigger: kind === "options" && question.trigger ? question : null,
+      first,
       found: {},
       ready: {},
       running: false,
@@ -213,9 +219,23 @@ export function createHost({
     void run(mine);
   }
 
+  /** Says what was found of some moves, by their ids. A move whose positions nobody knows isn't among the positions. */
+  function sayLooked(found, more = {}) {
+    const all = Object.entries(found);
+    say({
+      ...{ t: "looked", ...more, game, n },
+      moves: Object.fromEntries(all.map(([id, { choices }]) => [id, choices])),
+      positions: Object.fromEntries(
+        all.flatMap(([id, { positions }]) =>
+          positions === null ? [] : [[id, positions]],
+        ),
+      ),
+    });
+  }
+
   function flush(mine) {
     if (Object.keys(mine.ready).length === 0) return;
-    say({ t: "looked", game, n, moves: mine.ready });
+    sayLooked(mine.ready);
     mine.ready = {};
   }
 
@@ -242,7 +262,7 @@ export function createHost({
   }
 
   /**
-   * The same for a move or a trigger, which `key` names to the keeper. What breaks the engine is left alone afterwards,
+   * The same for a move or a question, which `key` names to the keeper. What breaks the engine is left alone afterwards,
    * finds nothing, and costs nothing else.
    */
   async function lookAt(at, key, begun, ms) {
@@ -261,11 +281,13 @@ export function createHost({
     }
   }
 
-  /** The choices after one move, or null when they aren't known after `ms` and it is to be asked again. */
-  async function choicesAfter(move, ms = Infinity) {
+  /** What follows one move, or null when it isn't known after `ms` and is to be asked again. */
+  async function foundAfter(move, ms = Infinity) {
     const begun = () => session.look(move.id);
     const { done, value } = await lookAt(move, keyOf(move), begun, ms);
-    return done ? sight.choices(value ?? []) : null;
+    if (!done) return null;
+    const { choices, positions } = value ?? { choices: [], positions: null };
+    return { choices: sight.choices(choices), positions };
   }
 
   /** Says which effect the single trigger is, once a Yes to it has been tried. True when that is over. */
@@ -278,13 +300,23 @@ export function createHost({
     return done;
   }
 
+  /** Says which positions the monster may choose from whose zone is asked now, or that it isn't known. True when said. */
+  async function tellPositions(asked) {
+    const key = keyOf({ card: asked.card, do: "zone", effect: asked.of });
+    const begun = () => session.lookPastZone();
+    const { done, value } = await lookAt(asked, key, begun, STRETCH_MS);
+    const { code, positions } = value ?? { code: null, positions: null };
+    if (done) say({ t: "positions", game, n, code, positions });
+    return done;
+  }
+
   async function run(mine) {
     const now = () => mine === ahead && !closed;
     /** One stretch. True when that was all. */
     const step = async () => {
       if (!now()) return true;
-      if (mine.trigger !== null) {
-        if (await nameTrigger(mine.trigger)) mine.trigger = null;
+      if (mine.first !== null) {
+        if (await mine.first(question)) mine.first = null;
         return false;
       }
       const [move] = mine.left;
@@ -295,11 +327,11 @@ export function createHost({
         send({ end: true });
         return done;
       }
-      const choices = await choicesAfter(move, STRETCH_MS);
-      if (choices === null) return false;
+      const found = await foundAfter(move, STRETCH_MS);
+      if (found === null) return false;
       mine.left.shift();
-      mine.found[move.id] = choices;
-      mine.ready[move.id] = choices;
+      mine.found[move.id] = found;
+      mine.ready[move.id] = found;
       if (mine.left.length === 0 || Object.keys(mine.ready).length >= TOGETHER)
         flush(mine);
       return false;
@@ -325,13 +357,13 @@ export function createHost({
     const move = question.moves?.find(({ id }) => id === ask.move);
     if (question.kind !== "open" || move === undefined || ahead === null)
       return fail(ask, "refused");
-    let choices = ahead.found[move.id];
-    if (choices === undefined) {
+    let found = ahead.found[move.id];
+    if (found === undefined) {
       ahead.left = ahead.left.filter((one) => one !== move);
-      choices = await choicesAfter(move);
-      ahead.found[move.id] = choices;
+      found = await foundAfter(move);
+      ahead.found[move.id] = found;
     }
-    say({ t: "looked", re: ask.id, game, n, moves: { [move.id]: choices } });
+    sayLooked({ [move.id]: found }, { re: ask.id });
   }
 
   // ----------------------------------------------------------- messages
@@ -397,7 +429,14 @@ export function createHost({
     const cards = codes.flatMap((code) => {
       const found = book.scriptOf(code);
       if (found === null) return [];
-      return [{ code, effects: effectsOf(found.code, found.script) }];
+      const { code: own, script } = found;
+      return [
+        {
+          code,
+          effects: effectsOf(own, script),
+          choices: choicesOf(own, script),
+        },
+      ];
     });
     say({ t: "effects", re: ask.id, cards });
   }

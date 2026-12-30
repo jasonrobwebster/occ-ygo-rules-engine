@@ -101,6 +101,16 @@ function setUp({ mine = {}, theirs = {}, sees = [0, 1], seed = "1" }) {
     seats: [seat(mine, "me"), seat(theirs, "you")],
   };
 }
+/** The same with cards of mine in place: names on the field, face-up in Attack, and in the GY. */
+function inPlace({ field = [], gy = [], ...mine }) {
+  const { seats, ...rest } = setUp({ mine });
+  const card = (zone, pose) => (name, at) => ({
+    ...{ id: `me ${zone} ${at}`, code: codeNamed(name), zone },
+    ...{ slot: zone === "gy" ? 0 : at, up: true, pose },
+  });
+  const placed = [...field.map(card("mz", "atk")), ...gy.map(card("gy", null))];
+  return { ...rest, seats: [{ ...seats[0], field: placed }, seats[1]] };
+}
 /** Two whole decks, five cards in each hand. */
 function twoDecks(one, other, sees) {
   const [mine, theirs] = [one, other].map((id) => {
@@ -479,13 +489,15 @@ async function triggered(options, theirs = {}) {
     await app.do("answer", { ids: [app.state.question.choices[0].id] });
   return app;
 }
-/** Waits for what nobody asked for. Gives undefined when it doesn't come. */
-async function named(app) {
-  const found = () => app.inbox.find(({ t }) => t === "named");
+/** Waits for what nobody asked for about the board now. Gives undefined when it doesn't come. */
+async function unasked(app, kind) {
+  const found = () =>
+    app.inbox.find(({ t, n }) => t === kind && n === app.state.n);
   for (let tries = 0; !found() && tries < 100; tries += 1)
     await new Promise((done) => setTimeout(done, 10));
   return found();
 }
+const named = (app) => unasked(app, "named");
 
 test("a single trigger is told as one, its effect comes after it, and the search says it is inside that effect", async () => {
   const app = await triggered();
@@ -497,12 +509,20 @@ test("a single trigger is told as one, its effect comes after it, and the search
   const { t, ...rest } = await named(app);
   assert.deepEqual([t, rest], ["named", { game: "a game", n, effect }]);
 
+  // One card that has no choice, one that has, one whose choices are in another card's words, and one that isn't there.
+  const talent = codeNamed("Triple Tactics Talent");
+  const capsule = codeNamed("Power Capsule");
   const { cards } = await app.ask({
-    ...{ t: "effects", game: "a game", codes: [effect.code, 4_000_000_001] },
+    ...{ t: "effects", game: "a game" },
+    codes: [effect.code, talent, capsule, 4_000_000_001],
   });
   assert.deepEqual(
-    cards.map(({ code }) => code),
-    [effect.code],
+    cards.map(({ code, choices }) => [code, choices]),
+    [
+      [effect.code, []],
+      [talent, [[1, 2, 3]]],
+      [capsule, []],
+    ],
   );
   const facts = cards[0].effects.find(({ text }) => text === effect.text);
   assert.equal(facts.kind, "trigger");
@@ -542,6 +562,219 @@ test("a trigger that breaks the engine when it is looked at is named nowhere, an
   assert.deepEqual(app.state.question, question);
   assert.equal((await app.do("answer", { ids: ["yes"] })).t, "state");
   app.close();
+});
+
+// ------------------------------------------------------------- a monster's positions
+
+const NONE = { code: null, positions: [] };
+const isMonsterZone = ({ place }) => ["mz", "emz"].includes(place.zone);
+/** The positions a question asks for, as `positions` tells them. */
+const asksFor = ({ as, code, choices }) =>
+  as === "position"
+    ? { code, positions: choices.map(({ value }) => value) }
+    : NONE;
+
+/**
+ * Makes one move and answers all it asks, taking `picks` when they are offered. At each zone for a monster it holds what
+ * was told against what is then asked, and gives `[where the monster was, its passcode or null, how many positions]`.
+ */
+async function summoned(app, id, picks) {
+  const found = [];
+  await app.do("answer", { ids: [id] });
+  while (app.state.question.kind !== "open") {
+    const { question, board } = app.state;
+    if (question.kind === "zones" && question.choices.some(isMonsterZone)) {
+      const { code, positions } = await unasked(app, "positions");
+      await app.do("answer", { ids: [question.choices[0].id] });
+      assert.deepEqual({ code, positions }, asksFor(app.state.question));
+      const from = board.cards
+        .filter((card) => card.code === code && !isMonsterZone(card))
+        .map(({ place }) => place.zone);
+      found.push([[...new Set(from)].join(), code, positions.length]);
+      continue;
+    }
+    const wanted = question.choices?.filter(({ code }) => picks.includes(code));
+    const pick =
+      question.kind === "cards" && wanted.length > 0
+        ? { ids: wanted.slice(0, question.max).map((one) => one.id) }
+        : question.as === "yes-no"
+          ? { ids: ["yes"] }
+          : question.kind === "respond" && question.trigger
+            ? { ids: [question.moves[0].id] }
+            : anyAnswer(app.state, 0);
+    const reply = await app.do("answer", pick);
+    assert.equal(reply.t, "state", JSON.stringify(question));
+  }
+  return found;
+}
+
+for (const { from, mine, make, picks = [], expected } of [
+  {
+    from: "the hand",
+    mine: { hand: ["Diabellstar the Black Witch", "Dark Hole"] },
+    make: ["special-summon", "me hand 0"],
+    expected: [["hand", "Diabellstar the Black Witch", 2]],
+  },
+  {
+    from: "the Deck, and two from the GY by one effect",
+    mine: {
+      hand: ["One for One", "Snake-Eyes Flamberge Dragon"],
+      deck: ["Jet Synchron"],
+      gy: ["Snake-Eye Ash", "Snake-Eyes Poplar"],
+    },
+    make: ["activate", "me hand 0"],
+    picks: ["Jet Synchron", "Snake-Eye Ash", "Snake-Eyes Poplar"],
+    expected: [
+      ["deck", "Jet Synchron", 2],
+      ["gy", "Snake-Eye Ash", 2],
+      ["gy", "Snake-Eyes Poplar", 2],
+    ],
+  },
+  {
+    from: "the Extra Deck",
+    mine: {
+      field: ["Vorse Raider", "Vorse Raider"],
+      extra: ["Number 39: Utopia"],
+    },
+    make: ["xyz-summon", "me extra 0"],
+    picks: ["Vorse Raider"],
+    expected: [["extra", "Number 39: Utopia", 2]],
+  },
+  {
+    from: "the Extra Deck, a Link Monster",
+    mine: { field: ["Snake-Eye Ash"], extra: ["Linkuriboh"] },
+    make: ["link-summon", "me extra 0"],
+    picks: ["Snake-Eye Ash"],
+    expected: [["", null, 0]],
+  },
+])
+  test(`a zone question's monster and positions are told before they are asked: from ${from}`, async () => {
+    const app = openApp();
+    await app.open({ setup: inPlace(mine) });
+    const id = move(app.state, ...make);
+    const found = await summoned(app, id, picks.map(codeNamed));
+    const inNames = expected.map(([zone, name, count]) => [
+      ...[zone, name && codeNamed(name), count],
+    ]);
+    assert.deepEqual(found.sort(), inNames.sort());
+    app.close();
+  });
+
+test("a move tells its Summon's positions, and none for a monster that goes to Attack Position alone", async () => {
+  const code = codeNamed("Snake-Eye Ash");
+  const script = `local s,id=GetID()
+function s.initial_effect(c)
+  local e1=Effect.CreateEffect(c)
+  e1:SetType(EFFECT_TYPE_FIELD)
+  e1:SetProperty(EFFECT_FLAG_UNCOPYABLE+EFFECT_FLAG_SPSUM_PARAM)
+  e1:SetCode(EFFECT_SPSUMMON_PROC)
+  e1:SetTargetRange(POS_FACEUP_ATTACK,0)
+  e1:SetRange(LOCATION_HAND)
+  c:RegisterEffect(e1)
+end`;
+  const app = openApp(refreshed(code, { script }));
+  // One Special Summon from the hand asks for its zone at once, and one is paid for first.
+  const hand = ["Snake-Eye Ash", "Dark Hole", "Diabellstar the Black Witch"];
+  await app.open({ setup: setUp({ mine: { hand } }) });
+  const told = async (what, at) => {
+    const id = move(app.state, what, `me hand ${at}`);
+    const { moves, positions } = await app.do("look", { move: id });
+    assert.ok(moves[id].length > 0);
+    return positions[id];
+  };
+  assert.deepEqual(await told("special-summon", 0), []);
+  assert.deepEqual(await told("normal-summon", 0), []);
+  assert.equal(await told("set", 1), undefined);
+  assert.equal(await told("special-summon", 2), undefined);
+  await app.do("answer", {
+    ids: [move(app.state, "special-summon", "me hand 0")],
+  });
+  const { code: of, positions } = await unasked(app, "positions");
+  assert.deepEqual({ code: of, positions }, NONE);
+  app.close();
+});
+
+test("positions that can't be found out are told as that, once, and never for a question that was answered", async () => {
+  let breaks = 0;
+  let zones = 0;
+  const app = openApp({
+    core: (engine) =>
+      new Proxy(engine, {
+        get: (from, key) =>
+          key !== "duelSetResponse"
+            ? from[key]
+            : (duel, response) => {
+                if (response.places) zones += 1;
+                if (response.places && breaks > 0) {
+                  breaks -= 1;
+                  throw new Error("unreachable");
+                }
+                return from[key](duel, response);
+              },
+      }),
+  });
+  const mine = { field: ["Vorse Raider", "Vorse Raider"] };
+  const extra = ["Number 39: Utopia"];
+  await app.open({ setup: inPlace({ ...mine, extra }) });
+  const toZone = async () => {
+    await app.do("answer", {
+      ids: [move(app.state, "xyz-summon", "me extra 0")],
+    });
+    while (app.state.question.kind === "cards")
+      await app.do("answer", anyAnswer(app.state, 0));
+    assert.equal(app.state.question.kind, "zones");
+  };
+  // The answer comes at once, so there is no time to tell.
+  await toZone();
+  const quick = app.state;
+  await app.do("answer", { ids: [quick.question.choices[0].id] });
+  assert.equal(app.state.question.as, "position");
+  await app.do("undo");
+
+  breaks = 1;
+  await toZone();
+  zones = 0;
+  const { question } = app.state;
+  const { code, positions } = await unasked(app, "positions");
+  assert.deepEqual({ code, positions }, { code: null, positions: null });
+  assert.equal(zones, 1);
+  assert.deepEqual(app.state.question, question);
+  assert.ok(app.inbox.every(({ t, n }) => t !== "positions" || n > quick.n));
+
+  // The same again isn't tried.
+  await app.do("undo");
+  await toZone();
+  zones = 0;
+  assert.equal((await unasked(app, "positions")).positions, null);
+  assert.equal(zones, 0);
+  await app.do("answer", { ids: [question.choices[0].id] });
+  assert.equal(app.state.question.as, "position");
+  app.close();
+});
+
+test("a zone question that may not be seen has no positions told", async () => {
+  const setup = setUp({
+    mine: { hand: ["Dark Hole"] },
+    theirs: { hand: ["Diabellstar the Black Witch", "Dark Hole"] },
+  });
+  const app = openApp();
+  await app.open({ setup });
+  await app.do("answer", { ids: ["end"] });
+  await app.do("answer", {
+    ids: [move(app.state, "special-summon", "you hand 0")],
+  });
+  while (app.state.question.kind === "cards")
+    await app.do("answer", anyAnswer(app.state, 0));
+  assert.equal((await unasked(app, "positions")).positions.length, 2);
+
+  // The same game, for one who sees the other seat alone.
+  const { kept } = app.state;
+  const blind = openApp();
+  await blind.open({ kept: { ...kept, setup: { ...kept.setup, sees: [0] } } });
+  assert.equal(blind.state.question.kind, "waiting");
+  assert.equal(await unasked(blind, "positions"), undefined);
+  app.close();
+  blind.close();
 });
 
 // ------------------------------------------------------------- kept games
