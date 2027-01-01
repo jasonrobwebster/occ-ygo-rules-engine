@@ -1,5 +1,6 @@
 // The scripts and card facts a game has. The engine wants a script the moment it asks and a host can only fetch one
 // later, so what isn't here yet is written down, and `check` then stops the duel. It is played again once it is here.
+import { unknownOf } from "../scripts/tokens.mjs";
 
 /** Every duel asks for this one, for cards that aren't real ones. No release has it. */
 const NOT_OURS = "proc_unofficial.lua";
@@ -56,8 +57,11 @@ export function createBook({ files, scripts: given = {}, shared, kept = {} }) {
           // The engine's number for a card can be another of its numbers.
           const own = found?.card.facts.code;
           if (found !== null && !cards.has(own)) cards.set(own, found);
-          for (const { name, facts } of found?.card.tokens ?? [])
-            tokens.set(facts.code, { name, data: facts });
+          for (const { name, facts } of found?.card.tokens ?? []) {
+            const { code: maker, script } = found.card;
+            const unknown = unknownOf({ code: maker, script, token: facts });
+            tokens.set(facts.code, { name, data: facts, unknown });
+          }
         }),
       );
       if (gone.length === 0) return;
@@ -70,7 +74,8 @@ export function createBook({ files, scripts: given = {}, shared, kept = {} }) {
 
     /**
      * `{ name, data }` by any of a card's numbers, or null. `data` is what the engine is given, `data.code` being its own
-     * number for the card. Only a token has a name.
+     * number for the card. Only a token has a name, and `unknown`: `{ atk, def }`, each whether its card says "?" there. The
+     * engine isn't told that.
      */
     facts(code) {
       const data = cards.get(code)?.card.facts;

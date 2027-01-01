@@ -41,17 +41,27 @@ A new field, or another meaning, needs another `form`. The tool refuses a form i
 | `release.<hash>.json` | `{ v, shared, index, pins }`: the hashes of the two above, and the pinned versions   |
 | `release.json`        | `{ v, worker, release }`, the only file that changes in place                        |
 
-- **`code`** is the card's first passcode that has a script, or else its main one. The engine is given that one.
+- **`code`** is the number of the card's script, or else its main passcode. The engine is given that one.
 - **`facts`** are the engine's own numbers. `race` is text, since it can be a number too large for JSON.
 - **`tokens`** is a list of `{ code, name, facts }`.
 - **`cant`** is why the card can't be played, or null: `no-script`, or `token` when a token it makes can't be read.
 
 A name is the SHA-256 of the file's bytes. The same input gives the same bytes, and a card's file doesn't depend on which other cards are in the facts.
 
-## Archetypes and tokens
+## Which script is a card's
+
+A new card's script may still have the number from before its release. So a script is looked for in this order, and the first one found is the card's:
+
+1. **By number:** the first of the card's `numbers` that has a script, in `official/` or else in `pre-release/`.
+2. **By hand:** an entry of `scripts` in `by-hand.json` with the card's name. It may name another `folder`, which is never looked in otherwise.
+3. **By name:** the one script in those two folders that has the card's whole name as a comment line before its first line of code. Capitals, punctuation and spacing don't count, and accents do. Nothing is found when two scripts have the name, when the line has more words, or when the name has no letter or digit.
+
+The card that another is always treated as is looked for in the same way. The tool prints each card found by hand or by name, with the script's number. Read that list when the facts or the scripts change: a wrong script gives no error, only another card's effect in a game.
+
+## Archetypes, tokens and entries by hand
 
 A card belongs to an archetype when its name has the archetype's words as whole words, or when `treated.as` names it. Words inside a longer word count only when `archetypes` lists it too.
 
 A token is read from the line of the script that asks whether it may be summoned. A value that isn't a number there is left to the script, when the script sets it on the token.
 
-`by-hand.json` has what these rules can't find. Each entry names a script, and a token's entry has the line that shows its values. When that line is no longer in the script, the entry isn't used, and the card is reported again.
+`by-hand.json` has what these rules can't find. Each entry names a script. A token's entry has the line that shows its values, and a card's the line that shows the script is its own. When that line is no longer in the script, the entry isn't used, and the card is reported again.

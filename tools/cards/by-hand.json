@@ -82,6 +82,27 @@
       "why": "It is always treated as the Legendary Dragon in its text, and no card has that name."
     }
   ],
+  "scripts": [
+    {
+      "card": "King of Beasts, Risen from the Valley of Flames",
+      "script": 101403048,
+      "line": "s.listed_names={41463181}",
+      "why": "The script has another translation of the name. Its effects are this card's, and it names Salamangreat Heatleo as the card's text does."
+    },
+    {
+      "card": "Teardrop the Rikka Sacred Queen",
+      "script": 101403041,
+      "line": "s.listed_names={33779875}",
+      "why": "The script has the name from before the release. Its effects are this card's, and it names Teardrop the Rikka Queen as the card's text does."
+    },
+    {
+      "card": "Red-Eyes Darkness Metal Dragon",
+      "script": 88264978,
+      "folder": "pre-errata",
+      "line": "e1:SetCountLimit(1,id,EFFECT_COUNT_CODE_OATH)",
+      "why": "Its own Special Summon is once per turn, as the card's text says today. The script in official/ has the older effect, with no such limit."
+    }
+  ],
   "tokens": [
     {
       "card": "Super Hippo Carnival",

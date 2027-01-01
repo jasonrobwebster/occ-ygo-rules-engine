@@ -15,6 +15,8 @@ It is made of the parts below, which other people wrote. `npm run fetch` gets th
 | Emscripten's runtime                       | Joins the `.wasm` file to the browser. In both files                                   | MIT               | 4.0.9, as the wrapper's build says | <https://github.com/emscripten-core/emscripten>                                             |
 | Project Ignis's card scripts               | What each card does. In the card files and the shared scripts                          | AGPL-3.0-or-later | Its commit                         | <https://github.com/ProjectIgnis/CardScripts> at `4ca96db3e1fbbb7e2aca873e1f7c37e4911bb54a` |
 
+Of the card scripts, the shared ones and those in `official/` and `pre-release/` are used, and one file of `pre-errata/`: `c88264978.lua`, for Red-Eyes Darkness Metal Dragon. `pins.json` has that file as an entry of its own, at the same commit.
+
 The npm package ocgcore-wasm is labelled MIT, and that is true of the wrapper. The `.wasm` inside it is EDOPro's core, so that file is under the AGPL.
 
 ## The engine's source

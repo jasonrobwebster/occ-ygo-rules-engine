@@ -6,6 +6,7 @@ import {
   valueOf,
   withoutComments,
 } from "../../src/scripts/lua.mjs";
+import { hasLine } from "./scripts.mjs";
 
 /** Two ways a script sets a value on a token it has made: the token's own function, and an effect given to it. */
 const SETTERS = {
@@ -103,13 +104,10 @@ function describedIn(script, value, constant) {
  */
 const UNTIL_SET = { level: 1 };
 
-const noSpace = (text) => text.replace(/\s+/g, "");
-
 /** The entries by hand for a card, whose line is still in its script. */
 const byHandFor = (code, script, entries) =>
   entries.filter(
-    (entry) =>
-      entry.script === code && noSpace(script).includes(noSpace(entry.line)),
+    (entry) => entry.script === code && hasLine(script, entry.line),
   );
 
 /**

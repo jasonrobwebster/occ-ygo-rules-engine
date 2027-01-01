@@ -82,7 +82,8 @@ function check(found, expected) {
 
 /**
  * What each kind of entry keeps of its archive. A package's archive has a hash of its own. GitHub doesn't promise an
- * archive's bytes, so what comes from there is checked by the files kept.
+ * archive's bytes, so what comes from there is checked by the files kept. An entry of scripts that lists its `files` keeps
+ * those alone.
  */
 const checked = (files, entry) => {
   check(hashOfFiles(files), entry.files256);
@@ -97,7 +98,9 @@ const KEEP = {
     checked(
       new Map(
         [...untar(gunzipSync(bytes))].filter(([name]) =>
-          /^((official|pre-release)\/)?[^/]+\.lua$/.test(name),
+          entry.files === undefined
+            ? /^((official|pre-release)\/)?[^/]+\.lua$/.test(name)
+            : entry.files.includes(name),
         ),
       ),
       entry,
@@ -139,9 +142,15 @@ export async function fetchAll({
   get = download,
   say = () => {},
 } = {}) {
+  /** By address, since two entries may share an archive. */
+  const archives = new Map();
+  const getOnce = async (address) => {
+    if (!archives.has(address)) archives.set(address, await get(address));
+    return archives.get(address);
+  };
   for (const entry of entries) {
     if (entry.kind === "source" && !sources) continue;
-    if (await fetchOne(entry, path.join(folder, entry.name), get))
+    if (await fetchOne(entry, path.join(folder, entry.name), getOnce))
       say(`Fetched ${entry.name} ${entry.version}`);
   }
 }

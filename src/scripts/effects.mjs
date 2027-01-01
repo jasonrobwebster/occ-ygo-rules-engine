@@ -217,7 +217,7 @@ function isAboutItself(script, expression = "") {
 
 const STRING_ID = /^(?:aux|Auxiliary)\.Stringid\((\w+),\s*(\d+)\)$/;
 /** The place of an effect's words in the card's list, null when they aren't the card's, or undefined when unread. */
-function placeOf(code, words) {
+export function placeOf(code, words) {
   if (words === undefined || /^\d+$/.test(words)) return null;
   const [, card, text] = STRING_ID.exec(words) ?? [];
   return card === "id" || Number(card) === code ? Number(text) : undefined;

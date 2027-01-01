@@ -10,6 +10,7 @@ import {
 import { HINT, LOCATION as L, MESSAGE as M } from "../engine/numbers.mjs";
 import { effectOf, isUp, poseOf } from "../events/numbers.mjs";
 import { cardsOf } from "../messages/setup.mjs";
+import { yesesOf } from "../scripts/yes.mjs";
 import { Missing } from "./book.mjs";
 import { isSameZone, placeOf } from "./places.mjs";
 import { monsterZoneOf, over, questionOf, zoneToTry } from "./questions.mjs";
@@ -62,10 +63,24 @@ function shownTo(messages, events) {
   );
 }
 
+/** A board on which the tokens in `own` have those numbers as their own ATK and DEF. */
+const withOwn = (board, own) =>
+  own.size === 0
+    ? board
+    : {
+        ...board,
+        cards: board.cards.map((card) =>
+          own.has(card.id)
+            ? { ...card, token: { ...card.token, ...own.get(card.id) } }
+            : card,
+        ),
+      };
+
 /** A duel from its start, played one answer at a time, with no memory of how it got here. */
-function openLine({ setup, book, duel, createReader, passcodeOf }) {
+function openLine({ setup, book, duel, createReader, passcodeOf, yesOf }) {
   const reader = createReader({ setup, factsOf: book.facts });
-  const line = { duel, board: null, asked: null };
+  /** `board` is the one that a kept game has sums of, so the tokens' own numbers in `own` stay beside it. */
+  const line = { duel, board: null, own: new Map(), asked: null };
   let field = null;
   let find = null;
   /** The card whose move this is, `{ id, code }`, and whether a chain is resolving. */
@@ -106,6 +121,7 @@ function openLine({ setup, book, duel, createReader, passcodeOf }) {
     book.check();
     ({ find } = taken);
     line.board = taken.board;
+    line.own = taken.own ?? new Map();
     const newest = cardOf(line.board.chain.at(-1)?.id);
     if (resolving) acting = newest;
     // The engine activates some effects with nobody's answer.
@@ -146,6 +162,7 @@ function openLine({ setup, book, duel, createReader, passcodeOf }) {
       links: line.board.chain.length,
       acting,
       of,
+      yesOf,
     });
     book.check();
     return asked;
@@ -235,6 +252,23 @@ export async function openSession({
     told.add(words);
     log(words);
   };
+  /** What a yes does, by a card's number and then by the place of the question's words. Each script is read once. */
+  const yeses = new Map();
+  const yesOf = ({ code, text }) => {
+    if (!yeses.has(code)) {
+      const found = book.scriptOf(code);
+      // It may come later, and a question doesn't wait for it.
+      if (found === null) return null;
+      try {
+        yeses.set(code, yesesOf(found.code, found.script));
+      } catch {
+        // The error is dropped, since it could quote the script.
+        yeses.set(code, new Map());
+        sayOnce(`What a yes does can't be read in card ${code}'s script`);
+      }
+    }
+    return yeses.get(code).get(text) ?? null;
+  };
   /**
    * One unplayed duel is kept ready, or on its way there, since opening one is most of what going back or looking ahead
    * takes: `{ parts, duel, absent }`, `duel` being null until it is open.
@@ -307,7 +341,7 @@ export async function openSession({
     line = null;
     const duel = newDuel();
     try {
-      line = openLine({ setup, book, duel, createReader, passcodeOf });
+      line = openLine({ setup, book, duel, createReader, passcodeOf, yesOf });
     } catch (error) {
       closeDuel(duel);
       throw error;
@@ -579,7 +613,7 @@ export async function openSession({
      */
     view: () => ({
       question: line.asked.question,
-      board: line.board,
+      board: withOwn(line.board, line.own),
       base,
       groups: groups.slice(base + 1),
       step: groups.at(-1).step,

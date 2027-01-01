@@ -72,11 +72,19 @@ export const REASONS = [
   ...["cost", "effect", "battle", "rule", "destroy", "tribute"],
   ...["discard", "material", "summon", "return"],
 ];
-/** What a question picks for. This list may grow with no new VERSION: an app takes a word it doesn't know as null. */
+/**
+ * What a question picks for, or what a yes does. This list may grow with no new VERSION: an app takes a word it doesn't
+ * know as null.
+ */
 export const WHYS = [
   ...["tribute", "discard", "material", "target", "zone"],
   ...["add", "special-summon", "to-gy", "banish", "destroy", "set"],
   ...["return-to-deck", "return-to-hand", "equip"],
+  // Only for a yes-or-no.
+  ...["draw", "negate", "activate-now", "replace-destruction"],
+  ...["normal-summon", "fusion-summon", "position", "attach", "place"],
+  ...["damage", "gain-lp", "gain-atk", "change-atk", "change-atk-def"],
+  ...["level", "control", "counter"],
 ];
 /** The values of a position question. */
 export const POSITIONS = ["atk", "atk-down", "def", "def-down"];

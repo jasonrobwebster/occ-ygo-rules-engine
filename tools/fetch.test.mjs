@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { gzipSync } from "node:zlib";
-import { fetchAll, hashOfFiles } from "./fetch.mjs";
+import { fetchAll, hashOfFiles, readPins } from "./fetch.mjs";
 
 const root = mkdtempSync(path.join(os.tmpdir(), "rules-engine-fetch-"));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -91,19 +91,46 @@ test("scripts are checked by the files that are kept, and a source comes only wh
   );
   const scripts = { ...entry, kind: "scripts", name: "scripts", files256 };
   const source = { ...entry, kind: "source", name: "sources/x", files256 };
-  const run = (body, sources) =>
-    fetchAll({ entries: [scripts, source], folder, get: from(body), sources });
+  // An entry with a list of files keeps those alone.
+  const old = { "old/c2.lua": "-- two" };
+  const listed = {
+    ...{ ...scripts, name: "scripts-old", files: Object.keys(old) },
+    files256: hashOfFiles(new Map([["old/c2.lua", Buffer.from("-- two")]])),
+  };
+  let downloads = 0;
+  const run = (entries, body, sources) =>
+    fetchAll({
+      ...{ entries, folder, sources },
+      get: async () => {
+        downloads += 1;
+        return body;
+      },
+    });
+  const there = (name) =>
+    readdirSync(path.join(folder, name), { recursive: true })
+      .filter((one) => one.endsWith(".lua") || one.endsWith(".md"))
+      .sort();
 
-  await run(archive({ ...kept, "README.md": "left out" }), false);
-  assert.deepEqual(
-    readdirSync(path.join(folder, "scripts"))
-      .filter((name) => !name.startsWith("."))
-      .sort(),
-    ["official", "utility.lua"],
-  );
+  const whole = { ...kept, ...old, "old/c3.lua": "-- 3", "README.md": "no" };
+  await run([scripts, listed, source], archive(whole), false);
+  assert.deepEqual(there("scripts"), ["official/c1.lua", "utility.lua"]);
+  assert.deepEqual(there("scripts-old"), ["old/c2.lua"]);
+  assert.equal(downloads, 1);
   assert.equal(existsSync(path.join(folder, "sources")), false);
-  await run(archive(kept), true);
+  await run([scripts, listed, source], archive(kept), true);
   assert.equal(existsSync(path.join(folder, "sources/x/utility.lua")), true);
+
+  await assert.rejects(
+    run([{ ...listed, name: "changed" }], archive({ "old/c2.lua": "-- 2" })),
+    /changed: .*hash/,
+  );
+});
+
+test("every entry of scripts is of one version, from one archive", () => {
+  const entries = readPins().entries.filter(({ kind }) => kind === "scripts");
+  const [first] = entries;
+  for (const { name, version, archive: address } of entries)
+    assert.deepEqual([version, address], [first.version, first.archive], name);
 });
 
 test("a file that would land outside its folder stops the whole archive", async () => {

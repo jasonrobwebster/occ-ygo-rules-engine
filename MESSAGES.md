@@ -297,12 +297,12 @@ After `hung`, `differs` or `engine`, a `state` of the last good board follows wh
 - `counters` are by the engine's number for their kind.
 - `equip` is the card it is equipped to.
 - `scale` is the number on a card known to be a Pendulum Scale, or null. The engine never says that a card is one. The program knows it when the card was activated as a Scale, or when only the two ends of the row were offered to it while a zone between them was free. No event says it.
-- `token` is null, or `{ name, attribute, race, level, atk, def }`, as in `{ "name": "Primal Being Token", "attribute": "light", "race": "rock", "level": 11, "atk": 0, "def": 0 }`.
+- `token` is null, or `{ name, attribute, race, level, atk, def }`, as in `{ "name": "Primal Being Token", "attribute": "light", "race": "rock", "level": 11, "atk": 3000, "def": 2500 }`. Its `atk` and `def` are those it was made with, and for a "?" those that it had once its Summon was complete. They stay the same for the rest of the game.
 - **A card out of sight** has `code: null`, and an `id` that is good for this board only.
 
 ## Questions
 
-All have `kind`, `seat` (who is asked), `card` (whose effect or move it is, or null) and `why`: what the choices are picked for, or null. An answer is the `id`s of the choices.
+All have `kind`, `seat` (who is asked), `card` (whose effect or move it is, or null) and `why`: what the choices are picked for or, for a yes-or-no, what Yes does, or null. An answer is the `id`s of the choices.
 
 | `kind`    | Also has                                                                                                                              | An answer is                                       |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
@@ -317,6 +317,15 @@ All have `kind`, `seat` (who is asked), `card` (whose effect or move it is, or n
 | `over`    | `winner`: a seat, or null for a draw                                                                                                  |                                                    |
 
 - **`why`** is `tribute`, `discard`, `material`, `target`, `zone`, `add` (to the hand), `special-summon`, `to-gy`, `banish`, `destroy`, `set`, `return-to-deck`, `return-to-hand` or `equip`. It is null when the engine doesn't say, or says something that has no word here, such as a text of a card's own script. **This list may grow with no new version,** so an app should take a word it doesn't know as null.
+- **The `why` of a `yes-no`** is what Yes does. It is read from the card's script, and is no ruling. The words:
+  - `add`, `special-summon`, `normal-summon`, `fusion-summon`, `set`, `draw`, `discard`, `to-gy`, `banish`, `destroy` and `tribute`.
+  - `negate`: an activation, an effect, a Summon or an attack, or the effects of the opponent's card for a time.
+  - `return-to-hand`, from the field. `return-to-deck`, from the field, the GY or the banished cards.
+  - `position` (the battle position), `control` (who is asked takes it), `equip`, `attach` (as material of an Xyz Monster), `place` (on the field, without activating it) and `counter` (one or more are put on).
+  - `damage` (to the opponent of who is asked) and `gain-lp` (who is asked gains it).
+  - `gain-atk` (a given number, on a monster that who is asked controls), `change-atk` (ATK in any other way), `change-atk-def` (both) and `level`.
+  - `replace-destruction`, to do something else in place of a destruction, in a card's own words or in the engine's. `activate-now`, only for the engine's own words: to use an effect of the card as the card itself is activated.
+- **It is null whenever what Yes does isn't sure, or No does something too:** when Yes does two kinds of thing, has a cost or limits what a player may do, when it isn't told whose card or LP it is or where a card comes from, when the script asks in a way that isn't read, and when `trigger` is true.
 - **A move** is `{ id, do, card, effect }`. `do` is `normal-summon`, `tribute-summon`, `flip-summon`, `special-summon`, `synchro-summon`, `xyz-summon`, `link-summon`, `pendulum-summon`, `set`, `change-position`, `activate`, `activate-effect` or `attack`. A `pendulum-summon` names the Scale's card.
 - **An `effect`** is null or `{ code, text }`: a card's passcode and the place of the words in that card's own list, counted from 0. With the `code` 0, `text` is a number in the engine's own list of words, which EDOPro's programs call the system strings: "add to hand", say. The program has no words for either, and the app finds them.
 - **`trigger`** is true when the engine asks about triggers: several of them in a `respond`, or a single one in a `yes-no`, which names the card and not its effect. Anything else that can be activated is a response. It is false for every other `as`.

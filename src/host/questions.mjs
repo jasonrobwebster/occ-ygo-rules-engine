@@ -50,6 +50,12 @@ const WHY = {
   571: "zone",
 };
 
+/**
+ * What a yes does, for two of the engine's own words. 94 is asked while a card is activated: whether to use one of its
+ * effects now, too. 96 is asked when a card would be destroyed: whether to do something else in its place.
+ */
+const YES = { 94: "activate-now", 96: "replace-destruction" };
+
 const POSITIONS = {
   [POSITION.FACEUP_ATTACK]: "atk",
   [POSITION.FACEDOWN_ATTACK]: "atk-down",
@@ -143,7 +149,8 @@ function makes(lists, need, exact) {
  * - `hint`: the last "what are you picking for" number, or null;
  * - `links`: how many links the open chain has;
  * - `acting`: the card whose move this is, `{ id, code }`, or null;
- * - `of`: the effect of that card that the question is inside, in the messages' form, or null.
+ * - `of`: the effect of that card that the question is inside, in the messages' form, or null;
+ * - `yesOf(effect)`: what a yes does when the question has these words of a card's own, as a word of the list, or null.
  *
  * Returns
  * - `question`, as it is sent;
@@ -154,6 +161,7 @@ function makes(lists, need, exact) {
  */
 export function questionOf(prompt, about) {
   const { find, passcodeOf, factsOf, now, links, acting, of = null } = about;
+  const { yesOf } = about;
   const seat = prompt.player;
   const typeOf = (code) => factsOf(code)?.data.type ?? 0;
   const wordsOf = (description) => effectOf(description, passcodeOf);
@@ -255,6 +263,12 @@ export function questionOf(prompt, about) {
     );
   };
 
+  /** What a yes does to a question with these words, or null. */
+  const whyYes = (effect) => {
+    if (effect === null) return null;
+    return effect.code === 0 ? (YES[effect.text] ?? null) : yesOf(effect);
+  };
+
   /**
    * `count` of a few values. `code` is the card the question itself names, or the one that asks, and `asks` the engine's
    * number for the words of a yes-or-no.
@@ -266,13 +280,16 @@ export function questionOf(prompt, about) {
     { count = 1, code, card, asks, trigger = false, ...more } = {},
   ) => {
     const choices = list.map(([id, value]) => ({ id, value }));
+    const effect = wordsOf(asks);
     return make(
       "options",
       {
         ...(card === undefined ? {} : { card }),
+        // Only a yes-or-no has words of its own, and whether to activate a trigger needs no other.
+        why: trigger ? null : whyYes(effect),
         as,
         code: code ?? acting?.code ?? null,
-        effect: wordsOf(asks),
+        effect,
         trigger,
         // What is only offered isn't activated yet, and what came before it is over.
         of: more.offer ? null : of,

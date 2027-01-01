@@ -1,5 +1,5 @@
 {
-  "note": "The engine and the card scripts, each at one exact version, and the sources the engine was built from. sha256 is of a package's archive. files256 is SHA-256 over the sorted lines \"<path> <sha256 of the file>\" of every file kept: all of a source, and of the scripts the shared ones, official/ and pre-release/. A source is fetched only with --sources. When a version changes here, NOTICES.md says the same.",
+  "note": "The engine and the card scripts, each at one exact version, and the sources the engine was built from. sha256 is of a package's archive. files256 is SHA-256 over the sorted lines \"<path> <sha256 of the file>\" of every file kept: all of a source, and of the scripts the shared ones, official/ and pre-release/, or only an entry's files where it lists them. The entries of scripts have one version, and move together. A source is fetched only with --sources. When a version changes here, NOTICES.md says the same.",
   "entries": [
     {
       "kind": "package",
@@ -17,6 +17,15 @@
       "licence": "AGPL-3.0-or-later",
       "archive": "https://codeload.github.com/ProjectIgnis/CardScripts/tar.gz/4ca96db3e1fbbb7e2aca873e1f7c37e4911bb54a",
       "files256": "3b382739742125021d850d2a935ad97f55708bce7dad234113d3c5d278a68066"
+    },
+    {
+      "kind": "scripts",
+      "name": "scripts-pre-errata",
+      "version": "4ca96db3e1fbbb7e2aca873e1f7c37e4911bb54a",
+      "licence": "AGPL-3.0-or-later",
+      "archive": "https://codeload.github.com/ProjectIgnis/CardScripts/tar.gz/4ca96db3e1fbbb7e2aca873e1f7c37e4911bb54a",
+      "files": ["pre-errata/c88264978.lua"],
+      "files256": "fc5545c4664ccd7ad33da749ca727d0de2e98bde86f679b6c97d2a51f7dc635d"
     },
     {
       "kind": "source",

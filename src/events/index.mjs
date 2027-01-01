@@ -40,7 +40,8 @@ const HOW = {
  * Reads one game, from its opening on. Going back is a new reader that is given fewer answers.
  * - `setup`: the message's own;
  * - `factsOf(code)`: `{ name, data }` for a passcode or one of the engine's numbers, or null. `data` is what the engine is
- *   given for the card, `data.code` being the engine's own number for it. Only a token's name is used.
+ *   given for the card, `data.code` being the engine's own number for it. Only a token's name is used. A token may have
+ *   `unknown` too, `{ atk, def }`: whether its card says "?" there.
  */
 export function createReader({ setup, factsOf }) {
   const table = createTable(setup, (code) => factsOf(code)?.data.code ?? code);
@@ -69,12 +70,41 @@ export function createReader({ setup, factsOf }) {
       ...{ race: raceOf(race), level, atk: attack, def: defense },
     };
   };
+  /**
+   * The tokens that have a "?" on their card: what is told as their own ATK and DEF, by handle. Each is 0/0 while it is
+   * `open`, until the engine says that its Summon is complete. It is `closing` from there to the end of what the engine
+   * says with that, and then has its numbers for good.
+   */
+  const own = new Map();
+  const open = new Map();
+  const closing = new Map();
+  /** Gives the tokens that are closing the numbers the field now has. */
+  const close = () => {
+    for (const [id, unknown] of closing) {
+      const { token, atk, def, at } = table.cards.get(id);
+      if (at === null) continue;
+      own.set(id, {
+        atk: unknown.atk ? Math.max(atk ?? 0, 0) : token.atk,
+        def: unknown.def ? Math.max(def ?? 0, 0) : token.def,
+      });
+    }
+    closing.clear();
+  };
+  /** Those on the board, as a map of its own. */
+  const ownNow = () =>
+    new Map([...own].filter(([id]) => table.cards.get(id).at !== null));
+
   /** A card that wasn't dealt. */
-  const add = (number, owner) =>
-    table.add({
-      ...{ id: newHandle(), code: table.codeOf(number), number, owner },
-      token: tokenOf(number),
-    });
+  const add = (number, owner) => {
+    const id = newHandle();
+    const token = tokenOf(number);
+    const unknown = token && factsOf(number).unknown;
+    if (unknown?.atk || unknown?.def) {
+      own.set(id, { atk: 0, def: 0 });
+      open.set(id, unknown);
+    }
+    return table.add({ id, code: table.codeOf(number), number, owner, token });
+  };
 
   /** An effect's words, by the app's own passcode for the card. */
   const wordsOf = (description) => effectOf(description, table.codeOf);
@@ -299,8 +329,11 @@ export function createReader({ setup, factsOf }) {
         case M.SUMMONING:
         case M.SPSUMMONING:
           return summon(type, cardAt(message));
-        case M.SUMMONED:
         case M.SPSUMMONED:
+          for (const [id, unknown] of open) closing.set(id, unknown);
+          open.clear();
+          return summoned();
+        case M.SUMMONED:
         case M.FLIPSUMMONED:
           return summoned();
         case M.SWAP:
@@ -406,6 +439,8 @@ export function createReader({ setup, factsOf }) {
      * `by` or null. Gives
      * - `events`: what happened, which adds up to
      * - `board`: the board now, with nothing hidden;
+     * - `own`: what the tokens on it whose card says "?" have as their own, `{ atk, def }` by handle. The board has the
+     *   card file's 0 for a "?", and stays so, since a kept game has a sum of it;
      * - `find(where)`: the card at an engine's place on the board now, as `{ id, code, place }`, or null. `where` has
      *   `controller`, `location` and `sequence`, and `code` and `overlay_sequence` when the engine gave them.
      */
@@ -414,7 +449,8 @@ export function createReader({ setup, factsOf }) {
       const events = read(messages, field);
       events.push(...align(table, field, add));
       if (messages.some(({ type }) => isOpenBoard(type))) summoned();
-      return { events, board: table.board(), find };
+      close();
+      return { events, board: table.board(), own: ownNow(), find };
     },
   };
 }

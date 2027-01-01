@@ -104,8 +104,8 @@ function setUp({ mine = {}, theirs = {}, sees = [0, 1], seed = "1" }) {
   };
 }
 /** The same with cards of mine in place: names on the field, face-up in Attack, and in the GY. */
-function inPlace({ field = [], gy = [], ...mine }) {
-  const { seats, ...rest } = setUp({ mine });
+function inPlace({ field = [], gy = [], theirs, ...mine }) {
+  const { seats, ...rest } = setUp({ mine, theirs });
   const card = (zone, pose) => (name, at) => ({
     ...{ id: `me ${zone} ${at}`, code: codeNamed(name), zone },
     ...{ slot: zone === "gy" ? 0 : at, up: true, pose },
@@ -226,7 +226,7 @@ test("a game opens with the app's cards, handles and order, and plays the same e
 
 test("cards that can't be played are named, and no game starts", async () => {
   const [unscripted, unread, unknown] = [
-    codeNamed("Red-Eyes Darkness Metal Dragon"),
+    codeNamed("Testament of the Arcane Lords"),
     codeNamed("Power Capsule"),
     4_000_000_001,
   ];
@@ -245,6 +245,150 @@ test("cards that can't be played are named, and no game starts", async () => {
   assert.equal(error.why, "cards");
   assert.deepEqual(error.cant, cant);
   assert.equal(app.state, null);
+  app.close();
+});
+
+// ------------------------------------------------------------- scripts found by hand or by name
+
+const ENDGAME = "Angelechy Endgame Problem";
+const VERDICT = "Angelechy Verdict";
+const RED_EYES = "Red-Eyes Darkness Metal Dragon";
+const unread = (app) =>
+  app.list.flatMap(({ events }) => events).filter(({ t }) => t === "unread");
+const inHand = ({ board }, seat) =>
+  board.cards.filter(
+    ({ place }) => place.zone === "hand" && place.seat === seat,
+  ).length;
+/** Answers what is asked until `stop` says so, with the first choice, and a pass where nobody has to answer. */
+async function until(app, stop, ids = []) {
+  for (let turn = 0; !stop(app.state); turn += 1) {
+    const { question } = app.state;
+    assert.ok(turn < 30, `It never comes to that: ${JSON.stringify(question)}`);
+    const wanted = (question.choices ?? question.moves ?? []).find(
+      ({ id, card }) => ids.includes(card ?? id),
+    );
+    const answer = wanted
+      ? { ids: [wanted.id] }
+      : question.as === "yes-no"
+        ? { ids: ["yes"] }
+        : anyAnswer(app.state, 0);
+    const reply = await app.do("answer", answer);
+    assert.equal(reply.t, "state", JSON.stringify(question));
+  }
+}
+const isOpen = ({ question }) => question.kind === "open";
+
+test("a game opens with every card whose script was found by hand or by name, and no script has an error", async () => {
+  const deck = [
+    ...[ENDGAME, VERDICT, RED_EYES],
+    ...["Salamangreat Shrine", "Half Slice of Nickeline"],
+  ];
+  const extra = [
+    "Marincess Blue Crystal Heart",
+    "Skyborne Blue Cularsaw",
+    "Kumenyo, the Nine-Hued Deer",
+    "King of Beasts, Risen from the Valley of Flames",
+    "Teardrop the Rikka Sacred Queen",
+  ];
+  const app = openApp();
+  await app.ask({ t: "hello", v: VERSION, release: RELEASE });
+  const codes = [...deck, ...extra].map(codeNamed);
+  assert.deepEqual((await app.ask({ t: "check", codes })).cant, []);
+  const cards = { deck, extra };
+  const state = await app.open({
+    setup: setUp({ mine: cards, theirs: cards }),
+  });
+  assert.equal(state.t, "state");
+  assert.deepEqual(unread(app), []);
+  for (const code of codes)
+    assert.equal(
+      state.board.cards.filter((card) => card.code === code).length,
+      2,
+    );
+  app.close();
+});
+
+test("Angelechy Endgame Problem draws in the opponent's Standby Phase, and Angelechy Verdict negates a face-up card", async () => {
+  const setup = inPlace({
+    ...{ hand: [ENDGAME, ENDGAME, VERDICT], gy: [VERDICT] },
+    extra: ["Angelechy Shatranga"],
+    theirs: { hand: ["Effect Veiler"] },
+  });
+  // Theirs gives their LIGHT monster 500 ATK, for as long as its effects aren't negated.
+  const spark = {
+    ...{ id: "you fz 0", code: codeNamed("Luminous Spark"), zone: "fz" },
+    ...{ slot: 0, up: true, pose: null },
+  };
+  setup.seats[1].field = [spark];
+  const app = openApp();
+  await app.open({ setup });
+  const play = async (...made) => {
+    await app.do("answer", { ids: [move(app.state, ...made)] });
+    await until(app, isOpen, ["me hand 1", "me extra 0"]);
+  };
+  // The Verdict in the GY may be used in every phase, so it is offered before the Main Phase.
+  await until(app, isOpen);
+  await play("activate", "me hand 0");
+  assert.equal(places(app.state, "me hand 0")[0], "fz");
+  // The Verdict in the GY sends a card from the hand there, and puts a monster in the Spell & Trap Zone.
+  await play("activate-effect", "me gy 0");
+  assert.equal(places(app.state, "me gy 0")[0], "banished");
+  assert.equal(places(app.state, "me hand 1")[0], "gy");
+  assert.equal(places(app.state, "me extra 0")[0], "st");
+  await play("set", "me hand 2");
+
+  const offers =
+    (card) =>
+    ({ question }) =>
+      question.kind === "respond" &&
+      question.moves.some((one) => one.card === card);
+  const held = inHand(app.state, 0);
+  await app.do("answer", { ids: ["end"] });
+  await until(app, offers("me hand 0"));
+  assert.deepEqual(
+    [app.state.board.phase, app.state.board.seat, app.state.question.seat],
+    ["standby", 1, 0],
+  );
+  assert.equal(inHand(app.state, 0), held);
+  await until(app, isOpen, ["me hand 0"]);
+  assert.equal(inHand(app.state, 0), held + 1);
+
+  // Their turn: a monster is Summoned, and the Verdict that was Set answers it.
+  await app.do("answer", {
+    ids: [move(app.state, "normal-summon", "you hand 0")],
+  });
+  await until(app, offers("me hand 2"));
+  assert.equal(cardOf(app.state, "you hand 0").atk, 500);
+  // Once it has done that it is in the GY, where it could be used again.
+  const isUsed = (state) => places(state, "me hand 2")[0] === "gy";
+  await until(app, isUsed, ["me hand 2", spark.id]);
+  assert.equal(cardOf(app.state, spark.id).up, true);
+  assert.equal(cardOf(app.state, "you hand 0").atk, 0);
+  assert.deepEqual(unread(app), []);
+  app.close();
+});
+
+test("Red-Eyes Darkness Metal Dragon is Special Summoned by its own way once in a turn", async () => {
+  const dragon = "Odd-Eyes Persona Dragon";
+  const app = openApp();
+  await app.open({
+    setup: inPlace({ hand: [RED_EYES, RED_EYES], field: [dragon, dragon] }),
+  });
+  const ways = () =>
+    app.state.question.moves
+      .filter(({ do: what }) => what === "special-summon")
+      .map(({ card }) => card);
+  assert.deepEqual(ways(), ["me hand 0", "me hand 1"]);
+  await app.do("answer", {
+    ids: [move(app.state, "special-summon", "me hand 0")],
+  });
+  await until(app, isOpen, ["me mz 0"]);
+  assert.equal(places(app.state, "me hand 0")[0], "mz");
+  assert.equal(places(app.state, "me mz 0")[0], "banished");
+  // There is still a Dragon to banish, and the limit is on the name.
+  assert.equal(places(app.state, "me mz 1")[0], "mz");
+  assert.deepEqual(ways(), []);
+  assert.deepEqual(unread(app), []);
   app.close();
 });
 
@@ -542,6 +686,28 @@ test("a single trigger is told as one, its effect comes after it, and the search
   app.close();
 });
 
+test("a yes-or-no inside an effect says what Yes does, and Yes then does it", async () => {
+  const app = openApp();
+  const grasp = "Spell Power Grasp";
+  await app.open({
+    setup: inPlace({
+      ...{ hand: [grasp], deck: [grasp] },
+      field: ["Endymion, the Mighty Master of Magic"],
+    }),
+  });
+  await app.do("answer", { ids: [move(app.state, "activate", "me hand 0")] });
+  for (let turn = 0; app.state.question.as !== "yes-no"; turn += 1) {
+    assert.ok(turn < 10, "It is never asked");
+    await app.do("answer", anyAnswer(app.state, 0));
+  }
+  const { why, trigger, effect } = app.state.question;
+  assert.deepEqual([why, trigger], ["add", false]);
+  assert.deepEqual(effect, { code: codeNamed(grasp), text: 0 });
+  await app.do("answer", { ids: ["yes"] });
+  assert.equal(places(app.state, "me deck 0")[0], "hand");
+  app.close();
+});
+
 test("a trigger that breaks the engine when it is looked at is named nowhere, and is still asked", async () => {
   let breaks = 0;
   const app = await triggered({
@@ -804,6 +970,123 @@ test("a zone question that may not be seen has no positions told", async () => {
   assert.equal(await unasked(blind, "positions"), undefined);
   app.close();
   blind.close();
+});
+
+// ------------------------------------------------------------- tokens whose card says "?"
+
+const NIBIRU = "Nibiru, the Primal Being";
+/** Each token on the board: its ATK and DEF, and then what it has as its own. */
+const tokensOf = ({ board }) =>
+  board.cards
+    .filter(({ token }) => token !== null)
+    .map(({ atk, def, token }) => [atk, def, token.atk, token.def]);
+/**
+ * Makes one move and answers what it asks, until the board is open again. Nibiru is used as soon as it may be, and a card
+ * that is asked for is a token where one can be. Gives the tokens at each question on the way.
+ */
+async function playMove(app, ...made) {
+  const seen = [];
+  await app.do("answer", { ids: [move(app.state, ...made)] });
+  while (app.state.question.kind !== "open") {
+    seen.push(tokensOf(app.state));
+    const { question, board } = app.state;
+    const is = (test) => (one) =>
+      board.cards.some((card) => card.id === one.card && test(card));
+    const picked =
+      question.kind === "respond"
+        ? question.moves.find(is(({ code }) => code === codeNamed(NIBIRU)))
+        : question.kind === "cards"
+          ? question.choices.find(is(({ token }) => token !== null))
+          : undefined;
+    const answer = picked ? { ids: [picked.id] } : anyAnswer(app.state, 0);
+    assert.equal((await app.do("answer", answer)).t, "state");
+  }
+  return seen;
+}
+/** Five Vorse Raiders are Summoned, and Nibiru then Tributes them. `more` is what I have in hand beside them. */
+async function meteor(app, more, first = []) {
+  const reborn = Array(4).fill("Monster Reborn");
+  await app.open({
+    setup: inPlace({
+      hand: ["Vorse Raider", ...reborn, ...more],
+      gy: Array(4).fill("Vorse Raider"),
+      theirs: { hand: [NIBIRU] },
+    }),
+  });
+  for (const one of first) await playMove(app, ...one);
+  await playMove(app, "normal-summon", "me hand 0");
+  for (const at of reborn.keys())
+    await playMove(app, "activate", `me hand ${at + 1}`);
+}
+
+test('a token whose card says "?" has as its own what its effect gave it, whatever changes it later', async () => {
+  const app = openApp();
+  await meteor(app, ["Rush Recklessly"]);
+  const [atk, def] = [5 * 1900, 5 * 1200];
+  assert.deepEqual(tokensOf(app.state), [[atk, def, atk, def]]);
+  await playMove(app, "activate", "me hand 5");
+  const later = [[atk + 700, def, atk, def]];
+  assert.deepEqual(tokensOf(app.state), later);
+
+  await app.do("undo");
+  assert.deepEqual(tokensOf(app.state), [[atk, def, atk, def]]);
+  await app.do("redo");
+  assert.deepEqual(tokensOf(app.state), later);
+  const again = openApp();
+  assert.equal((await again.open({ kept: app.state.kept })).t, "state");
+  assert.deepEqual(again.state.board, app.state.board);
+  app.close();
+  again.close();
+});
+
+test("a change of ATK that is on already as such a token comes is part of its own numbers", async () => {
+  const app = openApp();
+  const spark = [["activate", "me hand 5"]];
+  await meteor(app, ["Luminous Spark", "Magical Citadel of Endymion"], spark);
+  const [atk, def] = [5 * 1900 + 500, 5 * 1200 - 400];
+  assert.deepEqual(tokensOf(app.state), [[atk, def, atk, def]]);
+  // Another Field Spell takes the place of the first.
+  await playMove(app, "activate", "me hand 6");
+  assert.deepEqual(tokensOf(app.state), [[atk - 500, def + 400, atk, def]]);
+  app.close();
+});
+
+test("of several such tokens each has its own numbers once all are there, and one that isn't a \"?\" is the file's", async () => {
+  const app = openApp();
+  const setup = inPlace({ field: ["Number 39: Utopia"] });
+  const keys = {
+    ...{ id: "me st 0", code: codeNamed("Corrupted Keys"), zone: "st" },
+    ...{ slot: 0, up: false, pose: null },
+  };
+  setup.seats[0].field.push(keys);
+  await app.open({ setup });
+  const seen = await playMove(app, "activate", keys.id);
+  assert.deepEqual(tokensOf(app.state), Array(3).fill([2500, 0, 2500, 0]));
+  // Until then both are 0 on each, so that no half of them is ever taken for the whole.
+  const early = seen.filter(({ length }) => length > 0);
+  assert.ok(early.length > 0);
+  for (const [, , ...own] of early.flat()) assert.deepEqual(own, [0, 0]);
+  app.close();
+});
+
+test("a game with such a token that was kept before its own numbers were told still plays the same", async () => {
+  const kept = JSON.parse(
+    readFileSync(new URL("../kept/token.json", import.meta.url)),
+  );
+  // Its cards are the ones that are here, so that newer scripts leave this test what it is.
+  const { shared } = readJson(`release.${RELEASE}.json`);
+  const app = openApp();
+  const reply = await app.open({
+    kept: { ...kept, files: { shared, cards: {} } },
+  });
+  assert.equal(reply.t, "state", reply.why);
+  assert.equal(app.list.at(-1).answer, kept.answers.length);
+  assert.deepEqual(
+    app.state.kept.answers.map(({ sum }) => sum),
+    kept.answers.map(({ sum }) => sum),
+  );
+  assert.deepEqual(tokensOf(app.state), [[10200, 6000, 9500, 6000]]);
+  app.close();
 });
 
 // ------------------------------------------------------------- kept games

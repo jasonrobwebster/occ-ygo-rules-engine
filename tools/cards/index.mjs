@@ -22,7 +22,10 @@ const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../..",
 );
-const SCRIPTS = path.join(ROOT, "dist/fetched/scripts");
+const fetchedScripts = () =>
+  openScripts(path.join(ROOT, "dist/fetched/scripts"), {
+    "pre-errata": path.join(ROOT, "dist/fetched/scripts-pre-errata"),
+  });
 const OUT = path.join(ROOT, "dist/out");
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 
@@ -67,12 +70,11 @@ export function writeRelease(out, { worker, release }) {
  */
 export function writeCards({
   facts = path.join(ROOT, "test/facts.json"),
-  scripts = openScripts(SCRIPTS),
   out = OUT,
 } = {}) {
   const made = makeData({
     facts: readJson(facts),
-    scripts,
+    scripts: fetchedScripts(),
     byHand: readJson(new URL("./by-hand.json", import.meta.url)),
     pins: pinned(),
   });
@@ -107,6 +109,12 @@ function report(made, say) {
     say(`Can't be played, ${why}: ${cards.length}`);
     for (const { code, name } of cards) say(`  ${code} ${name}`);
   }
+  for (const by of ["hand", "name"]) {
+    const cards = made.joined.filter((card) => card.by === by);
+    say(`Script found by ${by}: ${cards.length}`);
+    for (const { number, name, code } of cards)
+      say(`  ${number} ${name}, by script ${code}`);
+  }
   for (const { card, name } of made.unknownNames)
     say(`No archetype for "${name}", which ${card} is treated as`);
 }
@@ -120,9 +128,7 @@ if (import.meta.main) {
         decks: { type: "boolean" },
       },
     });
-    const scripts = openScripts(SCRIPTS);
     const made = writeCards({
-      scripts,
       ...(values.facts && { facts: path.resolve(values.facts) }),
       ...(values.out && { out: path.resolve(values.out) }),
     });
@@ -133,7 +139,6 @@ if (import.meta.main) {
         for (const { archetype, cards } of archetypesAsked(
           [...main, ...extra],
           made,
-          scripts,
         ))
           console.log(`  ${archetype}: ${cards.join(", ") || "none"}`);
       }

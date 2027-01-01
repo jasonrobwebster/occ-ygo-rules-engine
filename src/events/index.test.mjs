@@ -8,6 +8,8 @@ import { MESSAGE as M, TYPE } from "./numbers.mjs";
 const [HAND, DECK, EXTRA, MZ, ST, GY] = [2, 1, 64, 4, 8, 16];
 const [ATK, SET_ATK, DEF, SET] = [1, 2, 4, 8];
 const [KNIGHT, BLADE, SCALE, TITAN, TOKEN] = [101, 102, 103, 104, 900];
+/** A token whose card says "?" for its ATK. */
+const CLOUD = 901;
 /** Another number of the same card, which an app may give instead. */
 const KNIGHT_ART = 111;
 const REASON = { effect: 0x40, summon: 0x10, special: 0x800, tribute: 0x2 };
@@ -24,11 +26,17 @@ const FACTS = {
     ...{ ...plain, code: TOKEN, type: 1 | TYPE.token },
     ...{ attack: 500, defense: 400 },
   },
+  [CLOUD]: {
+    ...{ ...plain, code: CLOUD, type: 1 | TYPE.token },
+    ...{ attack: 0, defense: 300 },
+  },
+};
+const TOKENS = {
+  [TOKEN]: { name: "Sheep Token", unknown: { atk: false, def: false } },
+  [CLOUD]: { name: "Cloud Token", unknown: { atk: true, def: false } },
 };
 const factsOf = (code) =>
-  code in FACTS
-    ? { name: code === TOKEN ? "Sheep Token" : null, data: FACTS[code] }
-    : null;
+  code in FACTS ? { name: null, data: FACTS[code], ...TOKENS[code] } : null;
 
 const at = (location, sequence, position = ATK, controller = 0) => ({
   ...{ controller, location, sequence, position },
@@ -101,6 +109,7 @@ function start({
         );
       game.board = taken.board;
       game.find = taken.find;
+      game.own = taken.own;
       return taken.events;
     },
     card: (id) => game.board.cards.find((card) => card.id === id),
@@ -395,6 +404,48 @@ test("a token comes with what it is, and leaves the game", () => {
   const [gone] = game.take([move(TOKEN, at(MZ, 1, DEF, 1), NOWHERE)]);
   assert.equal(gone.to, null);
   assert.equal(game.card(event.id), undefined);
+});
+
+test('a token whose card says "?" has the numbers it has once its Summon is complete', () => {
+  const game = withKnight();
+  const [one, two] = [at(MZ, 1), at(MZ, 2)];
+  const bare = { attack: 0, defense: 0, level: 4 };
+  const done = { type: M.SPSUMMONED };
+  const lies = (where) => game.field[0].monsters[where.sequence];
+
+  // The next one's zone is asked for before the Summon of both is complete.
+  const [first] = game.take([
+    game.move(CLOUD, NOWHERE, one, REASON.special, { ...bare, attack: 900 }),
+  ]);
+  assert.deepEqual([...game.own], [[first.id, { atk: 0, def: 0 }]]);
+  // The numbers may still change in what the engine says with it. DEF isn't a "?", so it is the file's.
+  const [second] = game.take([
+    game.move(CLOUD, NOWHERE, two, REASON.special, bare),
+    done,
+  ]);
+  const made = [
+    [first.id, { atk: 900, def: 300 }],
+    [second.id, { atk: 0, def: 300 }],
+  ];
+  assert.deepEqual([...game.own], made);
+
+  // What changes later doesn't count, nor does another Summon. The board itself has the file's all along.
+  lies(one).attack = 1600;
+  const sheep = { attack: 500, defense: 400, level: 4 };
+  game.take([
+    game.move(TOKEN, NOWHERE, at(MZ, 3), REASON.special, sheep),
+    done,
+  ]);
+  assert.deepEqual([...game.own], made);
+  assert.equal(game.card(first.id).atk, 1600);
+  assert.deepEqual(
+    [game.card(first.id).token.atk, game.card(first.id).token.def],
+    [0, 300],
+  );
+
+  game.lift(one);
+  game.take([move(CLOUD, one, NOWHERE)]);
+  assert.deepEqual([...game.own], made.slice(1));
 });
 
 test("life points, attacks, luck and the end of the game", () => {

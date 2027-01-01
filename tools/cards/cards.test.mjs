@@ -57,23 +57,33 @@ const card = (number, name, more = {}) => ({
   treated: { name: null, numbers: [], as: [], not: [], ...more.treated },
 });
 
-/** Makes the data from `[card, script or null]` pairs, and gives a way to read a card's file by a passcode. */
-function make(pairs, byHand = {}) {
-  const lua = new Map(
-    pairs.map(([{ numbers }, text]) => [numbers.at(-1), text]),
+/**
+ * Makes the data from `[card, script or null]` pairs, and gives a way to read a card's file by a passcode. `more` has
+ * scripts that no card has the number of, by number, and `old` the ones of the folder "old".
+ */
+function make(pairs, byHand = {}, { more = {}, old = {} } = {}) {
+  const lua = new Map([
+    ...pairs.map(([{ numbers }, text]) => [numbers.at(-1), text]),
+    ...Object.entries(more).map(([code, text]) => [Number(code), text]),
+  ]);
+  for (const [code, text] of lua) if (text === null) lua.delete(code);
+  const scripts = scriptsFrom(
+    SHARED,
+    (code) => lua.get(code) ?? null,
+    [...lua.keys()],
+    (folder, code) => (folder === "old" ? (old[code] ?? null) : null),
   );
-  const scripts = scriptsFrom(SHARED, (code) => lua.get(code) ?? null);
   const made = makeData({
     facts: { form: 1, cards: pairs.map(([one]) => one) },
     scripts,
-    byHand: { archetypes: [], tokens: [], ...byHand },
+    byHand: { archetypes: [], tokens: [], scripts: [], ...byHand },
     pins: [{ name: "scripts", version: "1" }],
   });
   const read = (name) => JSON.parse(made.files.get(name));
   const { index } = read(`release.${made.release}.json`);
   const cardOf = (code) =>
     read(`cards/${read(`index/${index[code % 256]}.json`)[code]}.json`);
-  return { made, scripts, read, cardOf };
+  return { made, read, cardOf };
 }
 
 test("each file is named by its hash, and the same input gives the same bytes", () => {
@@ -96,8 +106,119 @@ test("each file is named by its hash, and the same input gives the same bytes", 
     SHARED["constant.lua"],
   );
 
-  // A card's file doesn't depend on which other cards there are.
-  assert.deepEqual(make(pairs.slice(1)).cardOf(257), cardOf(257));
+  // A card's file doesn't depend on which other cards there are, also when it is always treated as one of them. That one
+  // has the same number in both files, however its script was found.
+  const treated = (name, number) =>
+    card(number + 1, `New ${name}`, { treated: { name, numbers: [number] } });
+  const both = [
+    [card(10, "Beacon"), null],
+    [card(20, "Wick"), null],
+    [treated("Beacon", 10), ""],
+    [treated("Wick", 20), ""],
+  ];
+  const byHand = { scripts: [{ card: "Wick", script: 902, line: "s.wick()" }] };
+  const more = { more: { 901: "--Beacon", 902: "--Candle\ns.wick()" } };
+  const all = make(both, byHand, more);
+  const alone = make(both.slice(2), byHand, more);
+  for (const [number, code] of [
+    [10, 901],
+    [20, 902],
+  ]) {
+    assert.equal(all.cardOf(number).code, code);
+    assert.equal(all.cardOf(number + 1).facts.alias, code);
+    assert.deepEqual(alone.cardOf(number + 1), all.cardOf(number + 1));
+  }
+});
+
+test("a card with no script by number has the one script with its whole name in its first lines", () => {
+  const body = "local s,id=GetID()";
+  for (const [what, name, lines, expected] of [
+    [
+      "capitals, punctuation and spacing",
+      "Lamp-Oil: Ash!",
+      ["--  LAMP oil ash"],
+      900,
+    ],
+    [
+      "the third line, after a blank one",
+      "Lamp",
+      ["\uFEFF--灯\r\n\r\n--By me\r\n--Lamp\r"],
+      900,
+    ],
+    ["a name that is there twice", "Lamp", ["--Lamp\n--lamp"], 900],
+    ["a name in Japanese", "灯台「守」", ["--灯台 守"], 900],
+    ["another name in Japanese", "灯台", ["--灯火"], null],
+    ["an accent", "Lámp", ["--Lamp"], null],
+    ["more words", "Lamp", ["--Lamp, pre-errata"], null],
+    ["fewer words", "Lamp Oil", ["--Lamp"], null],
+    [
+      "a line after the first line of code",
+      "Lamp",
+      [`--灯\n${body}\n--Lamp`],
+      null,
+    ],
+    ["two scripts", "Lamp", ["--Lamp", "--Lamp"], null],
+    ["punctuation alone", "???", ["--???"], null],
+    ["a rule of dashes", "???", ["-----"], null],
+  ]) {
+    const more = Object.fromEntries(
+      lines.map((text, at) => [900 + at, `${text}\n${body}`]),
+    );
+    const { made, cardOf } = make([[card(1, name), null]], {}, { more });
+    const { code, script, cant } = cardOf(1);
+    assert.deepEqual(
+      [code, script, cant],
+      expected === null
+        ? [1, null, "no-script"]
+        : [expected, more[expected], null],
+      what,
+    );
+    assert.deepEqual(
+      made.joined,
+      expected === null ? [] : [{ number: 1, name, code, by: "name" }],
+      what,
+    );
+  }
+});
+
+test("a script by hand is used only while its line is there, after a number and before a name", () => {
+  const entry = { card: "Lamp", script: 800, line: "s.lit(1, 2)" };
+  const found = (given, { numbers = [1], own = null, by = entry } = {}) => {
+    const { made, cardOf } = make(
+      [[card(numbers[0], "Lamp", { numbers }), own]],
+      { scripts: [by] },
+      given,
+    );
+    const { code, script, cant } = cardOf(numbers[0]);
+    return [code, script, cant, made.joined[0]?.by];
+  };
+  const lit = "--Candle\ns.lit(1,2)";
+  const named = "--Lamp\ns.named()";
+  const more = { 800: lit, 900: named };
+  assert.deepEqual(found({ more }), [800, lit, null, "hand"]);
+  // Its own number wins over both, also when that is the second one.
+  assert.deepEqual(found({ more }, { numbers: [1, 5], own: "--Other" }), [
+    ...[5, "--Other", null, undefined],
+  ]);
+  // The line has changed, or is only a comment now.
+  for (const gone of ["s.lit(1,3)", "--s.lit(1,2)"]) {
+    const without = { 800: gone };
+    assert.deepEqual(found({ more: { ...without, 900: named } }), [
+      ...[900, named, null, "name"],
+    ]);
+    assert.deepEqual(found({ more: without }), [
+      ...[1, null, "no-script", undefined],
+    ]);
+  }
+
+  // Another folder is read only for an entry that names it, and never by number or by name.
+  const old = { 1: "--Lamp\ns.lit(1,2)", 800: lit };
+  assert.deepEqual(found({ old }), [1, null, "no-script", undefined]);
+  for (const script of [1, 800])
+    assert.deepEqual(
+      found({ old }, { by: { ...entry, script, folder: "old" } }),
+      [...[script, old[script], null, "hand"]],
+    );
 });
 
 test("facts become the engine's numbers", () => {
@@ -287,12 +408,17 @@ test("a card belongs to the archetypes of its name and its text", () => {
 });
 
 test("the archetypes that a deck's scripts ask about are listed with their cards", () => {
-  const { made, scripts } = make([
-    [card(1, "Lantern Boy"), "c:IsSetCard(SET_LANTERN) --SET_LV"],
-    [card(2, "Moth"), "c:IsSetCard(SET_HERO)"],
-    [card(3, "Lantern Girl"), ""],
-  ]);
-  assert.deepEqual(archetypesAsked(["Lantern Boy", "Moth"], made, scripts), [
+  const line = "c:IsSetCard(SET_HERO)";
+  const { made } = make(
+    [
+      [card(1, "Lantern Boy"), "c:IsSetCard(SET_LANTERN) --SET_LV"],
+      [card(2, "Moth"), null],
+      [card(3, "Lantern Girl"), ""],
+    ],
+    { scripts: [{ card: "Moth", script: 2, folder: "old", line }] },
+    { old: { 2: line } },
+  );
+  assert.deepEqual(archetypesAsked(["Lantern Boy", "Moth"], made), [
     { archetype: "SET_HERO", cards: [] },
     { archetype: "SET_LANTERN", cards: ["Lantern Boy"] },
   ]);

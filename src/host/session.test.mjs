@@ -181,13 +181,17 @@ function stillReader() {
   };
 }
 
-async function openGame(core = falseCore()) {
+/** `texts` has the scripts of the cards that have one, by number. */
+async function openGame(core = falseCore(), texts = {}) {
   const files = {
     card: async (code) => ({
       hash: `${code}`,
       card: {
-        facts: { code: code === SCALE_ART ? SCALE : code, type: 1 },
-        ...{ script: null, tokens: [], cant: null },
+        ...{
+          code,
+          facts: { code: code === SCALE_ART ? SCALE : code, type: 1 },
+        },
+        ...{ script: texts[code] ?? null, tokens: [], cant: null },
       },
     }),
   };
@@ -254,6 +258,43 @@ test("a yes-or-no names its card, and a position the monster that takes it", asy
     [position.as, position.card, position.code],
     ["position", "trap", MONSTER],
   );
+});
+
+test("what Yes does is read once in the card's script, and one that can't be read costs only its word", async () => {
+  const asked = {
+    ...{ type: M.SELECT_YESNO, player: 0 },
+    description: (BigInt(HANDTRAP) << 20n) | 2n,
+  };
+  const core = () =>
+    falseCore({ "place zone": [asked], "place zone no": [asked] });
+  const script = `function s.op(e,tp)
+	if Duel.SelectYesNo(tp,aux.Stringid(id,2)) then Duel.Draw(tp,1,REASON_EFFECT) end
+end`;
+  let reads = 0;
+  const counted = {
+    replace(...given) {
+      reads += 1;
+      return script.replace(...given);
+    },
+  };
+  const broken = {
+    replace() {
+      throw new Error("words of a script");
+    },
+  };
+  for (const [text, why] of [
+    [counted, "draw"],
+    [broken, null],
+    [undefined, null],
+  ]) {
+    const game = await openGame(core(), { [HANDTRAP]: text });
+    for (const id of ["activate:0", "zone:0:8:0"]) await game.do(answer(id));
+    assert.equal(game.view().question.why, why);
+    await game.do(answer("no"));
+    const { question } = game.view();
+    assert.deepEqual([question.as, question.why], ["yes-no", why]);
+  }
+  assert.equal(reads, 1);
 });
 
 test("looking ahead gives the choices of the question that follows, cards in piles too", async () => {

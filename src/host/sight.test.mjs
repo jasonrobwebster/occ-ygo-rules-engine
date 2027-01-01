@@ -41,6 +41,23 @@ test("a hidden card has no number, and a new handle on each board", () => {
   assert.equal(new Set([...one, ...other, "theirs", "a", "b", "top"]).size, 12);
 });
 
+test("what a token is, its own numbers included, is told only when it is in sight", () => {
+  const sight = createSight(setup);
+  sight.groups([]);
+  const token = { name: "Primal Token", atk: 9500, def: 6000 };
+  const { cards } = sight.board(
+    board(
+      card("~1", place("mz", 1), { up: true, token }),
+      card("~2", place("emz", 1), { token }),
+    ),
+  );
+  const [hidden, shown] = [false, true].map((up) =>
+    cards.find((one) => one.up === up),
+  );
+  assert.deepEqual([shown.code, shown.token], [100, token]);
+  assert.deepEqual([hidden.code, hidden.token], [null, null]);
+});
+
 test("a card is named from when it comes into sight until it goes out of it", () => {
   const sight = createSight(setup);
   const [{ events }] = sight.groups([

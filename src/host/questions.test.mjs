@@ -19,6 +19,7 @@ const ask = (prompt, about = {}) =>
       passcodeOf: (number) => number,
       factsOf: () => null,
       now: () => ({ level: 4, position: 1 }),
+      yesOf: () => null,
       ...{ hint: null, links: 0, acting: null, ...about },
     },
   );
@@ -98,6 +99,33 @@ test("a pick has a word for what it is for, and none when the engine's number do
       for (const prompt of prompts)
         assert.equal(ask(prompt, { hint }).question.why, why, `${hint}`);
   }
+});
+
+test("a yes-or-no says what Yes does, in the card's own words or the engine's, and a trigger never", () => {
+  const card = cards("n", [0])[0];
+  const kinds = [
+    (description) => ({ type: M.SELECT_YESNO, description }),
+    (description) => ({ type: M.SELECT_EFFECTYN, ...card, description }),
+  ];
+  const own = (text) => (7n << 20n) | BigInt(text);
+  const yesOf = ({ code, text }) => (code === 7 && text === 3 ? "add" : null);
+  for (const [description, why] of [
+    [own(3), "add"],
+    [own(4), null],
+    [94n, "activate-now"],
+    [96n, "replace-destruction"],
+    // Another number of the engine's own, whether to activate a trigger, and nothing said.
+    [210n, null],
+    [221n, null],
+    [0n, null],
+  ])
+    for (const kind of kinds) {
+      const prompt = kind(description);
+      // What was last picked for says nothing about a yes.
+      const { question } = ask(prompt, { yesOf, hint: 502 });
+      assert.equal(question.why, why, `${shown(prompt)}`);
+      assert.ok(why === null || WHYS.includes(why), why);
+    }
 });
 
 test("an order is given back as each card's place in it", () => {
