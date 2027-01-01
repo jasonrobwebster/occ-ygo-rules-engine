@@ -39,12 +39,15 @@ const HOW = {
 /**
  * Reads one game, from its opening on. Going back is a new reader that is given fewer answers.
  * - `setup`: the message's own;
- * - `factsOf(code)`: `{ name, data }` for a passcode or one of the engine's numbers, or null. `data` is what the engine is
- *   given for the card, `data.code` being the engine's own number for it. Only a token's name is used. A token may have
- *   `unknown` too, `{ atk, def }`: whether its card says "?" there.
+ * - `facts(code)`: `{ name, data }` by the app's passcode for a card, or null. `data` is what the engine is given for the
+ *   card, `data.code` being the engine's own number for it. Only a token's name is used. A token may have `unknown` too,
+ *   `{ atk, def }`: whether its card says "?" there;
+ * - `factsOf(number)`: the same by the engine's number, which can be another card's passcode;
+ * - `codeOf(number)`: the app's passcode for an engine's number, or the number itself.
  */
-export function createReader({ setup, factsOf }) {
-  const table = createTable(setup, (code) => factsOf(code)?.data.code ?? code);
+export function createReader({ setup, facts, factsOf, codeOf }) {
+  const numberOf = (code) => facts(code)?.data.code ?? code;
+  const table = createTable(setup, { numberOf, codeOf });
   const { state } = table;
   let made = 0;
   /** A handle for a card the engine makes. An app's own never begins with the mark. */
@@ -103,11 +106,11 @@ export function createReader({ setup, factsOf }) {
       own.set(id, { atk: 0, def: 0 });
       open.set(id, unknown);
     }
-    return table.add({ id, code: table.codeOf(number), number, owner, token });
+    return table.add({ id, code: codeOf(number), number, owner, token });
   };
 
   /** An effect's words, by the app's own passcode for the card. */
-  const wordsOf = (description) => effectOf(description, table.codeOf);
+  const wordsOf = (description) => effectOf(description, codeOf);
 
   /** The last question about a zone, and the zones that can't be used, both as the engine's bits. */
   let asked = null;
@@ -173,7 +176,7 @@ export function createReader({ setup, factsOf }) {
         const there =
           location === 4 ? field[controller].monsters[sequence] : null;
         const card = add(number, there?.owner ?? controller);
-        if (card.token === null) unread(`a new card, ${number}`);
+        if (card.token === null) unread(`a new card, ${card.code}`);
         return move(card, to, why, true);
       }
       const card = cardAt({ ...from, code: number });

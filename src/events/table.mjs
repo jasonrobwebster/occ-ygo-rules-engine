@@ -20,13 +20,14 @@ export const ROWS = [
   ["spells", LOCATION.spells],
 ];
 
-/** `numberOf(code)` gives the engine's number for a passcode, which isn't always the same one. */
-export function createTable(setup, numberOf) {
+/**
+ * A `code` is the app's passcode for a card and a `number` the engine's, which isn't always the same one. `numberOf(code)`
+ * gives the second, and `codeOf(number)` the first, or the number itself.
+ */
+export function createTable(setup, { numberOf, codeOf }) {
   const cards = new Map();
   /** The cards of each place, in the engine's order: a Deck's last card is its top. */
   const held = new Map();
-  /** The app's passcode for each of the engine's numbers. */
-  const codes = new Map();
   let arrivals = 0;
   const state = {
     ...{ turn: 0, seat: 0, phase: "draw" },
@@ -85,9 +86,7 @@ export function createTable(setup, numberOf) {
 
   setup.seats.forEach((theirs, seat) => {
     for (const { id, code, zone, slot, order, up, pose } of cardsOf(theirs)) {
-      const number = numberOf(code);
-      if (!codes.has(number)) codes.set(number, code);
-      const card = add({ id, code, number, owner: seat });
+      const card = add({ id, code, number: numberOf(code), owner: seat });
       put(card, { zone, seat, slot, order, host: null });
       Object.assign(card, { up, pose });
     }
@@ -190,9 +189,7 @@ export function createTable(setup, numberOf) {
   }
 
   return {
-    ...{ state, cards, add, apply, settle, placeOf, listAt, shown },
-    /** The app's passcode for an engine's number, or the number itself. */
-    codeOf: (number) => codes.get(number) ?? number,
+    ...{ state, cards, add, apply, settle, placeOf, listAt, shown, codeOf },
 
     /**
      * The card at an engine's place, or undefined. `number` settles it in a pile whose order the engine never told us.

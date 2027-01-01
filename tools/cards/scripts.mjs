@@ -14,7 +14,7 @@ const LISTS = [
  * A name as it is compared: in small letters, with one space for all that is neither a letter nor a digit. Letters of
  * every alphabet count, and accents stay. It is empty for a name of punctuation alone.
  */
-const plainName = (text) =>
+export const plainName = (text) =>
   text
     .normalize("NFKC")
     .toLowerCase()
@@ -22,7 +22,7 @@ const plainName = (text) =>
     .trim();
 
 /** The plain names a script may have: its comment lines before the first line of code. */
-function namesIn(script) {
+export function namesIn(script) {
   const lines = script
     .replace(/^\uFEFF/, "")
     .split("\n")

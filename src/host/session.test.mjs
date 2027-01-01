@@ -1,7 +1,13 @@
 // A game on messages recorded from the engine, given back by a false one, so that nothing has to be fetched.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LOCATION as L, MESSAGE as M, PROCESS } from "../engine/numbers.mjs";
+import {
+  LOCATION as L,
+  MESSAGE as M,
+  OPCODE,
+  PROCESS,
+  TYPE,
+} from "../engine/numbers.mjs";
 import { createBook } from "./book.mjs";
 import { openSession } from "./session.mjs";
 
@@ -181,15 +187,21 @@ function stillReader() {
   };
 }
 
-/** `texts` has the scripts of the cards that have one, by number. */
-async function openGame(core = falseCore(), texts = {}) {
+/** Two cards that hold each other's number: the first is a Spell. */
+const [SPELL, OTHER] = [801, 802];
+/** The engine's number for a card, where it isn't the app's. */
+const NUMBERS = { [SCALE_ART]: SCALE, [SPELL]: OTHER, [OTHER]: SPELL };
+
+/** `texts` has the scripts of the cards that have one, by number. `more` are cards that are there beside the board's. */
+async function openGame(core = falseCore(), texts = {}, more = []) {
   const files = {
     card: async (code) => ({
       hash: `${code}`,
       card: {
-        ...{
-          code,
-          facts: { code: code === SCALE_ART ? SCALE : code, type: 1 },
+        code,
+        facts: {
+          ...{ code: NUMBERS[code] ?? code, alias: 0 },
+          type: code === SPELL ? TYPE.SPELL : TYPE.MONSTER,
         },
         ...{ script: texts[code] ?? null, tokens: [], cant: null },
       },
@@ -197,7 +209,7 @@ async function openGame(core = falseCore(), texts = {}) {
   };
   const scripts = { "constant.lua": "", "utility.lua": "" };
   const book = createBook({ files, scripts, shared: "shared" });
-  await book.fetch(HAND.map(({ code }) => code));
+  await book.fetch([...HAND.map(({ code }) => code), SCALE, ...more]);
   return openSession({ core, book, setup, createReader: stillReader });
 }
 /** All of what is done in parts, and what it came to. */
@@ -471,6 +483,38 @@ test("the card that comes to the zone that is asked for is found, with how it li
     assert.deepEqual(none, [], what);
     game.close();
   }
+});
+
+test("two cards that hold each other's number are each told as themselves", async () => {
+  const number = NUMBERS[SPELL];
+  const words = {
+    ...{ type: M.SELECT_YESNO, player: 0 },
+    description: (BigInt(number) << 20n) | 1n,
+  };
+  const core = falseCore({
+    "set zone": [moved(number, [0], [L.MZONE, 0, 1]), words],
+    summon: [
+      {
+        ...{ type: M.ANNOUNCE_CARD, player: 0 },
+        opcodes: [BigInt(TYPE.SPELL), OPCODE.ISTYPE],
+      },
+    ],
+    "summon no": [words],
+  });
+  const game = await openGame(core, {}, [OTHER, SPELL]);
+  // What comes to a zone, and whose words are asked.
+  await game.do(answer("monster-set:0"));
+  assert.equal((await whole(game.lookPastZone())).code, SPELL);
+  await game.do(answer("zone:0:4:0"));
+  assert.equal(game.view().question.effect.code, SPELL);
+  await game.do({ t: "undo" });
+  // Naming one takes the facts of that one, and a kept game then has its file.
+  await game.do(answer("summon:0"));
+  await assert.rejects(game.do({ t: "answer", code: OTHER }), {
+    ...{ name: "Refused" },
+  });
+  await game.do({ t: "answer", code: SPELL });
+  assert.deepEqual(game.kept().files.cards, { [SPELL]: `${SPELL}` });
 });
 
 test("a question says which effect it is inside, from the engine's word that it was activated", async () => {

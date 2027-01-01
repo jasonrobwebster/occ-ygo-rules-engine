@@ -144,7 +144,8 @@ function makes(lists, need, exact) {
  * One question. `about` says what the message can't:
  * - `find(where)`: `{ id, code, place }` for the engine's place, `where.overlay_sequence` included, or null;
  * - `passcodeOf(number)`: the app's number for a card, from the engine's;
- * - `factsOf(code)`: `{ data }`, what the engine was given of a card, or null;
+ * - `facts(code)`: `{ data }`, what the engine was given of a card, by the app's number, or null;
+ * - `factsOf(number)`: the same by the engine's number;
  * - `now(where)`: the card there as the engine gives it now, `{ level, position }`;
  * - `hint`: the last "what are you picking for" number, or null;
  * - `links`: how many links the open chain has;
@@ -160,10 +161,10 @@ function makes(lists, need, exact) {
  * - `offer`: whether it only offers a card's own effect.
  */
 export function questionOf(prompt, about) {
-  const { find, passcodeOf, factsOf, now, links, acting, of = null } = about;
-  const { yesOf } = about;
+  const { find, passcodeOf, facts, factsOf, now, yesOf } = about;
+  const { links, acting, of = null } = about;
   const seat = prompt.player;
-  const typeOf = (code) => factsOf(code)?.data.type ?? 0;
+  const typeOf = (number) => factsOf(number)?.data.type ?? 0;
   const wordsOf = (description) => effectOf(description, passcodeOf);
 
   const make = (kind, body, read, more = {}) => ({
@@ -614,7 +615,7 @@ export function questionOf(prompt, about) {
       return {
         ...make("name", { of, code: acting?.code ?? null }, () => null),
         read({ code }) {
-          const data = code === undefined ? undefined : factsOf(code)?.data;
+          const data = code === undefined ? undefined : facts(code)?.data;
           return data !== undefined && allows(prompt.opcodes, data)
             ? { type: R.ANNOUNCE_CARD, card: data.code }
             : null;

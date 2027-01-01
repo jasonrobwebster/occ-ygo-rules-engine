@@ -175,10 +175,97 @@ test("a card with no script by number has the one script with its whole name in 
     );
     assert.deepEqual(
       made.joined,
-      expected === null ? [] : [{ number: 1, name, code, by: "name" }],
+      expected === null
+        ? []
+        : [{ number: 1, name, code, by: "name", passed: null }],
       what,
     );
   }
+});
+
+test("a script by number is passed over only when it is surely another card's", () => {
+  const [lamp, wick] = ["--Lamp", "--Wick"];
+  for (const [what, by, others, code, name = "Lamp"] of [
+    ["another card's, and one script has this card's name", wick, [lamp], 900],
+    ["another card's name as a later line", "--灯\n--WICK!", [lamp], 900],
+    ["a name that no card has", "--Candle", [lamp], 1],
+    ["both names", "--Wick\n--Lamp", [lamp], 1],
+    ["no script with this card's name", wick, [], 1],
+    ["two scripts with this card's name", wick, [lamp, lamp], 1],
+    ["a card with no letter or digit in its name", wick, ["--???"], 1, "???"],
+    ["another card's name after the code begins", "s()\n--Wick", [lamp], 1],
+  ]) {
+    const more = Object.fromEntries(others.map((text, at) => [900 + at, text]));
+    const { made, cardOf } = make(
+      [
+        [card(1, name), by],
+        [card(2, "Wick"), null],
+      ],
+      {},
+      // The other card has a script of its own, so nothing is said of it.
+      { more: { ...more, 2: "--Old wick" } },
+    );
+    assert.deepEqual(
+      [cardOf(1).code, cardOf(1).script],
+      [code, code === 1 ? by : more[code]],
+      what,
+    );
+    assert.deepEqual(
+      made.joined,
+      code === 1 ? [] : [{ number: 1, name, code, by: "name", passed: 1 }],
+      what,
+    );
+  }
+});
+
+test("a script that is passed over gives way to an entry by hand before a name, and the card's other numbers aren't tried", () => {
+  const { made, cardOf } = make(
+    [
+      [card(5, "Lamp", { numbers: [5, 6] }), "--Lamp\ns.art()"],
+      [card(7, "Wick"), "--Wick\ns.seven()"],
+    ],
+    { scripts: [{ card: "Lamp", script: 800, line: "s.lit()" }] },
+    { more: { 5: "--Wick\ns.five()", 800: "s.lit()" } },
+  );
+  assert.equal(cardOf(5).code, 800);
+  assert.deepEqual(made.joined, [
+    { number: 5, name: "Lamp", code: 800, by: "hand", passed: 5 },
+  ]);
+});
+
+test("two cards that hold each other's number each have their own script, whichever number each has", () => {
+  const scripts = { more: { 1: "--Wick\ns.wick()", 2: "--Lamp\ns.lamp()" } };
+  const made = (lamp, wick, { turned = false } = {}) => {
+    const pairs = [
+      [card(lamp, "Lamp"), scripts.more[lamp]],
+      [card(wick, "Wick"), scripts.more[wick]],
+      [card(3, "New", { treated: { name: "Lamp", numbers: [lamp] } }), ""],
+    ];
+    return make(turned ? pairs.reverse() : pairs, {}, scripts);
+  };
+  const crossed = made(1, 2);
+  const [lamp, wick] = [crossed.cardOf(1), crossed.cardOf(2)];
+  assert.deepEqual([lamp.code, lamp.script], [2, scripts.more[2]]);
+  assert.deepEqual([wick.code, wick.script], [1, scripts.more[1]]);
+  // The card that is always treated as one of them is given the same number for it.
+  assert.equal(crossed.cardOf(3).facts.alias, 2);
+  assert.deepEqual(
+    crossed.made.joined.map(({ number, code, passed }) => [
+      ...[number, code, passed],
+    ]),
+    [
+      [1, 2, 1],
+      [2, 1, 2],
+    ],
+  );
+
+  const cardFiles = ({ made: { files } }) =>
+    [...files.keys()].filter((name) => name.startsWith("cards/")).sort();
+  const right = made(2, 1);
+  assert.deepEqual(right.made.joined, []);
+  assert.deepEqual(right.cardOf(2), lamp);
+  for (const other of [right, made(1, 2, { turned: true })])
+    assert.deepEqual(cardFiles(other), cardFiles(crossed));
 });
 
 test("a script by hand is used only while its line is there, after a number and before a name", () => {

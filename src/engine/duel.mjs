@@ -50,10 +50,11 @@ const seedOf = (hex) =>
  * and gives the duel at the end. Left half-way with `return()`, it closes what it opened.
  * - `seats`: for each seat its cards, `{ code, zone, slot, up, pose }`, `code` being the engine's number, and a Deck's from
  *   its top card down. Both seats' piles are dealt first, and then the cards in place are put down in the order given;
- * - `book`: the scripts and facts there are. `book.data(code)` and `book.script(name)` answer the engine, and
+ * - `book`: the scripts and facts there are. `book.data(number)` and `book.script(name)` answer the engine, and
  *   `book.check()` throws when one it asked for isn't here yet, since the engine would play on with a card that does
- *   nothing. It is called once all the cards are in, and may be called after any part;
- * - `log`: told of trouble in words that name cards by number and never hold a script's text.
+ *   nothing. It is called once all the cards are in, and may be called after any part. `book.codeOf(number)` is the app's
+ *   own number for a card;
+ * - `log`: told of trouble in words that name cards by the app's number and never hold a script's text.
  */
 export function* openInParts(core, { seed, seats, book, log = () => {} }) {
   const duel = { core, book, messages: [], prompt: null, ended: false };
@@ -67,7 +68,7 @@ export function* openInParts(core, { seed, seats, book, log = () => {} }) {
     seed: seedOf(seed),
     team1: LIFE,
     team2: LIFE,
-    cardReader: (code) => book.data(code),
+    cardReader: (number) => book.data(number),
     scriptReader(name) {
       const text = book.script(name);
       if (later === null || text === null) return text;
@@ -80,8 +81,11 @@ export function* openInParts(core, { seed, seats, book, log = () => {} }) {
       if (type !== LOG.ERROR || book.lacks()) return;
       if (/script not found/i.test(text)) return;
       // Only which card it was. The rest of the line can quote the script.
-      const code = /\bc(\d+)\.lua/.exec(text)?.[1];
-      const where = code === undefined ? "a script" : `card ${code}'s script`;
+      const number = /\bc(\d+)\.lua/.exec(text)?.[1];
+      const where =
+        number === undefined
+          ? "a script"
+          : `card ${book.codeOf(Number(number))}'s script`;
       duel.failed.add(`an error in ${where}`);
       log(`An error in ${where}`);
     },

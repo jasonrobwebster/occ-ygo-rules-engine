@@ -436,6 +436,7 @@ After every answer the program holds what its events add up to against the engin
 
 - `v` is the version of a kept game and not of the messages. It goes up only when the shape of a kept game changes.
 - It is opened with the files it names, whatever the newest release says. So those files have to stay where they are served for as long as games that name them are kept.
+- `files.cards` has a hash for each card that was played with or named, by the app's own passcodes. The engine may have another number for a card, which only the card's file says. An older game may also name a card by that one, and opens as well.
 - `at` is how many of the answers are played: the rest were undone. `sum` is a short sum of the board after the answer, which tells whether the game given back is the same one.
 - `responds` and `passing` are what `respond` and `pass` last said.
 - `program` lets an app start the very worker file it was played on. Another one may play it too, and the sums then judge.

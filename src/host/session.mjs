@@ -78,7 +78,8 @@ const withOwn = (board, own) =>
 
 /** A duel from its start, played one answer at a time, with no memory of how it got here. */
 function openLine({ setup, book, duel, createReader, passcodeOf, yesOf }) {
-  const reader = createReader({ setup, factsOf: book.facts });
+  const { facts, factsOf } = book;
+  const reader = createReader({ setup, facts, factsOf, codeOf: passcodeOf });
   /** `board` is the one that a kept game has sums of, so the tokens' own numbers in `own` stay beside it. */
   const line = { duel, board: null, own: new Map(), asked: null };
   let field = null;
@@ -151,8 +152,7 @@ function openLine({ setup, book, duel, createReader, passcodeOf, yesOf }) {
   line.ask = (prompt) => {
     const asked = questionOf(prompt, {
       find,
-      passcodeOf,
-      factsOf: book.facts,
+      ...{ passcodeOf, facts, factsOf },
       now: ({ controller, location, sequence }) => ({
         level: 0,
         position: 0,
@@ -175,7 +175,7 @@ function openLine({ setup, book, duel, createReader, passcodeOf, yesOf }) {
   line.movedBy = ({ card: number, from }) => {
     const found = from.location === 0 ? null : find({ ...from, code: number });
     // The number that the app gave this one: a card can have several.
-    return found !== null && book.facts(found.code)?.data.code === number
+    return found !== null && facts(found.code)?.data.code === number
       ? { card: found.id, code: found.code }
       : { card: null, code: passcodeOf(number) };
   };
@@ -219,7 +219,7 @@ function openLine({ setup, book, duel, createReader, passcodeOf, yesOf }) {
  * A game, open at its set-up or as it was kept. Its state is every answer with who gave it, how many of them are played,
  * whether the other seat is asked, and what Pass covers this turn.
  *
- * - `core` is a started engine, and `book` has the set-up's cards (createBook);
+ * - `core` is a started engine, and `book` has the set-up's cards, which were fetched first and in order (createBook);
  * - `kept`, when there is one, is a kept game. `differs()` then gives the number of the answer from which it no longer
  *   played the same, or null, and the game is open at the board before that answer;
  * - `begin()` is called before each answer the engine is given, and `log` told of trouble in a script.
@@ -235,15 +235,13 @@ export async function openSession({
   begin = () => {},
   log = () => {},
 }) {
-  const passcodes = new Map();
   const seats = setup.seats.map((seat) =>
-    cardsOf(seat).map((card) => {
-      const number = book.facts(card.code).data.code;
-      if (!passcodes.has(number)) passcodes.set(number, card.code);
-      return { ...card, code: number };
-    }),
+    cardsOf(seat).map((card) => ({
+      ...card,
+      code: book.facts(card.code).data.code,
+    })),
   );
-  const passcodeOf = (number) => passcodes.get(number) ?? number;
+  const passcodeOf = book.codeOf;
 
   /** A rebuild says the same things again, so only what is new is logged. */
   const told = new Set();
@@ -386,7 +384,7 @@ export async function openSession({
       throw error;
     }
     // A kept game needs the file of a card that was only named, too.
-    if (named) book.data(given.code);
+    if (named) book.use(given.code);
     groups.push(groupOf(done));
     answers = [
       ...answers.slice(0, at),
@@ -485,7 +483,7 @@ export async function openSession({
         return work();
       } catch (error) {
         if (!(error instanceof Missing) || round === MOST_FETCHES) throw error;
-        await book.fetch(error.codes);
+        await book.fetch(error.codes, error.numbers);
       }
   }
 
@@ -504,7 +502,7 @@ export async function openSession({
           if (!(error instanceof Missing) || rounds === MOST_FETCHES)
             throw error;
           rounds += 1;
-          await book.fetch(error.codes);
+          await book.fetch(error.codes, error.numbers);
           going = work();
           return { done: false };
         } finally {

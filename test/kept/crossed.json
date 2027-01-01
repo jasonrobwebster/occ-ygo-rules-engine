@@ -1,0 +1,99 @@
+{
+  "v": 1,
+  "program": "worker.fadf8b308ece5cad7f104e01764427fa00a08c0708228d046c42b521d82fc241.js",
+  "setup": {
+    "seed": "1111111111111111111111111111111111111111111111111111111111111111",
+    "sees": [0, 1],
+    "seats": [
+      {
+        "hand": [
+          { "id": "me hand 0", "code": 74733322 },
+          { "id": "me hand 1", "code": 48739627 },
+          { "id": "me hand 2", "code": 53129443 }
+        ],
+        "deck": [
+          { "id": "me deck 0", "code": 97556336 },
+          { "id": "me deck 1", "code": 34541940 },
+          { "id": "me deck 2", "code": 14898066 },
+          { "id": "me deck 3", "code": 14898066 },
+          { "id": "me deck 4", "code": 14898066 },
+          { "id": "me deck 5", "code": 14898066 },
+          { "id": "me deck 6", "code": 14898066 },
+          { "id": "me deck 7", "code": 14898066 },
+          { "id": "me deck 8", "code": 14898066 },
+          { "id": "me deck 9", "code": 14898066 },
+          { "id": "me deck 10", "code": 14898066 },
+          { "id": "me deck 11", "code": 14898066 },
+          { "id": "me deck 12", "code": 14898066 },
+          { "id": "me deck 13", "code": 14898066 },
+          { "id": "me deck 14", "code": 14898066 },
+          { "id": "me deck 15", "code": 14898066 },
+          { "id": "me deck 16", "code": 14898066 },
+          { "id": "me deck 17", "code": 14898066 },
+          { "id": "me deck 18", "code": 14898066 },
+          { "id": "me deck 19", "code": 14898066 },
+          { "id": "me deck 20", "code": 14898066 },
+          { "id": "me deck 21", "code": 14898066 }
+        ],
+        "extra": []
+      },
+      {
+        "hand": [],
+        "deck": [
+          { "id": "you deck 0", "code": 12580477 },
+          { "id": "you deck 1", "code": 14898066 },
+          { "id": "you deck 2", "code": 14898066 },
+          { "id": "you deck 3", "code": 14898066 },
+          { "id": "you deck 4", "code": 14898066 },
+          { "id": "you deck 5", "code": 14898066 },
+          { "id": "you deck 6", "code": 14898066 },
+          { "id": "you deck 7", "code": 14898066 },
+          { "id": "you deck 8", "code": 14898066 },
+          { "id": "you deck 9", "code": 14898066 },
+          { "id": "you deck 10", "code": 14898066 },
+          { "id": "you deck 11", "code": 14898066 },
+          { "id": "you deck 12", "code": 14898066 },
+          { "id": "you deck 13", "code": 14898066 },
+          { "id": "you deck 14", "code": 14898066 },
+          { "id": "you deck 15", "code": 14898066 },
+          { "id": "you deck 16", "code": 14898066 },
+          { "id": "you deck 17", "code": 14898066 },
+          { "id": "you deck 18", "code": 14898066 },
+          { "id": "you deck 19", "code": 14898066 },
+          { "id": "you deck 20", "code": 14898066 }
+        ],
+        "extra": []
+      }
+    ]
+  },
+  "files": {
+    "shared": "32bbaede4b7e07ef2f02800c238f026f0e5c1967f799017907812c91b61c39a1",
+    "cards": {
+      "12580477": "b226d4376460965b0bd7bfe345f3fd0301c9eddccbbf370e0205bee2451fbaf6",
+      "14898066": "f06b344ebdd77956316b4dc3ee68671602325b117e5ea6f2b6b1b227e461037f",
+      "34541940": "1c3202a3912b472c584c354d7d3f99a8c17c5aa17c0cc7f3234712b7b98cb1be",
+      "48739627": "f86c7a7fa1405830dbd178f4b57df6effca0014c808757ca5fb54ca161519ac3",
+      "53129443": "e1fc3ce5daafeed33a766a658aad7a3e825f4d685dd1550a2118567b961b6325",
+      "74733322": "f849b2843bb5da31db124c7cbf9dff9e7ba0b3de72de9295d21816114be61756",
+      "97556336": "d83392b5cc61c3ac1381576893ab704b794f8f5bdb49c5e2065c3608df5580d6"
+    }
+  },
+  "answers": [
+    { "ids": ["activate:0"], "auto": false, "sum": "05441dc6a3e199" },
+    { "ids": ["zone:0:8:4"], "auto": false, "sum": "0f1aa5efadb525" },
+    { "ids": ["pass"], "auto": true, "sum": "0f1aa5efadb525" },
+    { "ids": ["pass"], "auto": true, "sum": "10c348d73043f9" },
+    { "ids": ["pass"], "auto": true, "sum": "10c348d73043f9" },
+    { "ids": ["pass"], "auto": true, "sum": "10c348d73043f9" },
+    { "ids": ["activate:0"], "auto": false, "sum": "1b1dba8eeb97f5" },
+    { "ids": ["card:0"], "auto": false, "sum": "1326732c0227d4" },
+    { "ids": ["pass"], "auto": true, "sum": "1326732c0227d4" },
+    { "ids": ["pass"], "auto": true, "sum": "1326732c0227d4" },
+    { "ids": ["option:1"], "auto": false, "sum": "0238a6638d26ad" },
+    { "ids": ["pass"], "auto": true, "sum": "0238a6638d26ad" },
+    { "ids": ["pass"], "auto": true, "sum": "0238a6638d26ad" }
+  ],
+  "at": 13,
+  "responds": true,
+  "passing": null
+}

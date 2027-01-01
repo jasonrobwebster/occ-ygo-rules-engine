@@ -112,8 +112,11 @@ function report(made, say) {
   for (const by of ["hand", "name"]) {
     const cards = made.joined.filter((card) => card.by === by);
     say(`Script found by ${by}: ${cards.length}`);
-    for (const { number, name, code } of cards)
-      say(`  ${number} ${name}, by script ${code}`);
+    for (const { number, name, code, passed } of cards) {
+      const more =
+        passed === null ? "" : ` (script ${passed} is another card's)`;
+      say(`  ${number} ${name}, by script ${code}${more}`);
+    }
   }
   for (const { card, name } of made.unknownNames)
     say(`No archetype for "${name}", which ${card} is treated as`);

@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { withoutComments } from "../../src/scripts/lua.mjs";
 import { archetypeFinder, engineFacts } from "./facts.mjs";
-import { hasLine } from "./scripts.mjs";
+import { hasLine, namesIn, plainName } from "./scripts.mjs";
 import { tokensOf } from "./tokens.mjs";
 
 export const FACTS_FORM = 1;
@@ -22,7 +22,8 @@ const needsScript = (card) =>
  * The data, as a map from file name to text, with a report for a person:
  * - `release`: the hash of the release file;
  * - `cant`: `[{ code, name, why }]`, `why` being `no-script` or `token`;
- * - `joined`: `[{ number, name, code, by }]`, the cards whose script was found by `hand` or by `name`, with its number;
+ * - `joined`: `[{ number, name, code, by, passed }]`, the cards whose script was found by `hand` or by `name`, with its
+ *   number. `passed` is that of the script by the card's own number that was passed over, or null when there was none;
  * - `unknownNames`: what a card's text says it is treated as, that the scripts have no archetype for;
  * - `cards`: each card's name, number, archetypes and file.
  */
@@ -37,16 +38,35 @@ export function makeData({ facts, scripts, byHand, pins }) {
     return hash;
   };
 
+  const allNames = new Set(facts.cards.map(({ name }) => plainName(name)));
   /**
-   * A card's script: by the first of its own numbers that has one, else by an entry by hand, else the one script with its
-   * whole name. Gives `{ code, script, by }`, `by` being "number", "hand", "name" or null. With null, `code` is the main
-   * number.
+   * Whether a script that was found by a card's number is surely another card's: it has the name of another card and not
+   * this one's, and exactly one script has this one's. In any doubt it is this card's, since many scripts have another
+   * translation of the name.
+   */
+  const isAnothers = (script, name) => {
+    const names = namesIn(script);
+    return (
+      name !== null &&
+      scripts.named(name).length === 1 &&
+      !names.includes(plainName(name)) &&
+      names.some((one) => allNames.has(one))
+    );
+  };
+  /**
+   * A card's script: by the first of its own numbers that has one, unless that is surely another card's, else by an entry
+   * by hand, else the one script with its whole name. Gives `{ code, script, by, passed }`, `by` being "number", "hand",
+   * "name" or null. With null, `code` is the main number. `passed` is the number of the script that was another card's, or
+   * null.
    */
   const scriptOf = ({ numbers, name }) => {
-    for (const code of numbers) {
-      const script = scripts.card(code);
-      if (script !== null) return { code, script, by: "number" };
+    const own = numbers.find((code) => scripts.card(code) !== null) ?? null;
+    if (own !== null) {
+      const script = scripts.card(own);
+      if (!isAnothers(script, name))
+        return { code: own, script, by: "number", passed: null };
     }
+    const passed = own;
     for (const entry of byHand.scripts) {
       if (entry.card !== name) continue;
       const { script: code, folder, line } = entry;
@@ -55,12 +75,14 @@ export function makeData({ facts, scripts, byHand, pins }) {
           ? scripts.card(code)
           : scripts.elsewhere(folder, code);
       if (script !== null && hasLine(script, line))
-        return { code, script, by: "hand" };
+        return { code, script, by: "hand", passed };
     }
     const named = name === null ? [] : scripts.named(name);
-    if (named.length === 1)
-      return { code: named[0], script: scripts.card(named[0]), by: "name" };
-    return { code: numbers[0], script: null, by: null };
+    if (named.length === 1) {
+      const [code] = named;
+      return { code, script: scripts.card(code), by: "name", passed };
+    }
+    return { code: numbers[0], script: null, by: null, passed };
   };
   const archetypes = archetypeFinder(scripts.archetypes, byHand.archetypes);
 
@@ -70,9 +92,12 @@ export function makeData({ facts, scripts, byHand, pins }) {
   const joined = [];
   const cards = [];
   for (const card of facts.cards) {
-    const { code, script, by } = scriptOf(card);
+    const { code, script, by, passed } = scriptOf(card);
     if (by === "hand" || by === "name")
-      joined.push({ number: card.numbers[0], name: card.name, code, by });
+      joined.push({
+        ...{ number: card.numbers[0], name: card.name },
+        ...{ code, by, passed },
+      });
     const belongs = archetypes.of(card);
     for (const name of archetypes.unknown(card))
       unknownNames.push({ card: card.name, name });
@@ -98,7 +123,7 @@ export function makeData({ facts, scripts, byHand, pins }) {
         script,
         setcodes: belongs.map(({ number }) => number),
         constant: scripts.constant,
-        // A card's file is the same whichever other cards are in the facts, so the other card's numbers come with it.
+        // The other card may not be in the facts, so its numbers and its name come with this one.
         alias: scriptOf(card.treated).code ?? 0,
       }),
       script,

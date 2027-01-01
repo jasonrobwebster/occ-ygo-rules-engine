@@ -17,7 +17,7 @@ const ask = (prompt, about = {}) =>
     {
       find: () => null,
       passcodeOf: (number) => number,
-      factsOf: () => null,
+      ...{ facts: () => null, factsOf: () => null },
       now: () => ({ level: 4, position: 1 }),
       yesOf: () => null,
       ...{ hint: null, links: 0, acting: null, ...about },
@@ -268,7 +268,7 @@ test("what a move does is told from where its card is and what it is", () => {
       ],
       ...{ to_bp: true, to_ep: true },
     },
-    { factsOf: (code) => ({ data: { type: facts.get(code) } }) },
+    { factsOf: (number) => ({ data: { type: facts.get(number) } }) },
   );
   assert.deepEqual(
     question.moves.map((move) => move.do),
@@ -278,6 +278,22 @@ test("what a move does is told from where its card is and what it is", () => {
     ],
   );
   assert.deepEqual(question.moves[4].effect, { code: 1, text: 2 });
+});
+
+test("a named card is the one with the app's number, and the engine is told its own number", () => {
+  // Two cards that hold each other's number.
+  const facts = (code) => ({
+    data: {
+      ...{ code: 3 - code, alias: 0 },
+      type: code === 1 ? TYPE.SPELL : TYPE.TRAP,
+    },
+  });
+  const { read } = ask(
+    { type: M.ANNOUNCE_CARD, opcodes: [BigInt(TYPE.SPELL), O.ISTYPE] },
+    { facts, factsOf: (number) => facts(3 - number) },
+  );
+  assert.equal(read({ code: 1 })?.card, 2);
+  assert.equal(read({ code: 2 }), null);
 });
 
 test("a card may be named when the engine's rule holds for it", () => {

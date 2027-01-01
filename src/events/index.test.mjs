@@ -12,16 +12,21 @@ const [KNIGHT, BLADE, SCALE, TITAN, TOKEN] = [101, 102, 103, 104, 900];
 const CLOUD = 901;
 /** Another number of the same card, which an app may give instead. */
 const KNIGHT_ART = 111;
+/** Two cards, each with the other's passcode as its number in the engine. */
+const [RIDER, LAND] = [201, 202];
 const REASON = { effect: 0x40, summon: 0x10, special: 0x800, tribute: 0x2 };
 const XYZ_MATERIAL = 0x200008;
 
 const plain = { type: 1, attribute: 16, race: "256", level: 4 };
+/** By passcode, each with the engine's number in `code`. */
 const FACTS = {
   [KNIGHT]: { ...plain, code: KNIGHT },
   [KNIGHT_ART]: { ...plain, code: KNIGHT },
   [BLADE]: { ...plain, code: BLADE, type: 2 },
   [SCALE]: { ...plain, code: SCALE, type: 1 | TYPE.pendulum },
   [TITAN]: { ...plain, code: TITAN, type: 1 | TYPE.xyz },
+  [RIDER]: { ...plain, code: LAND, type: 1 | TYPE.xyz },
+  [LAND]: { ...plain, code: RIDER, type: 2 },
   [TOKEN]: {
     ...{ ...plain, code: TOKEN, type: 1 | TYPE.token },
     ...{ attack: 500, defense: 400 },
@@ -35,8 +40,13 @@ const TOKENS = {
   [TOKEN]: { name: "Sheep Token", unknown: { atk: false, def: false } },
   [CLOUD]: { name: "Cloud Token", unknown: { atk: true, def: false } },
 };
-const factsOf = (code) =>
+const facts = (code) =>
   code in FACTS ? { name: null, data: FACTS[code], ...TOKENS[code] } : null;
+/** The first of these passcodes whose card has a number, or the number itself. */
+const codeIn = (codes, number) =>
+  codes.find((code) => FACTS[code].code === number) ?? number;
+const ALL = Object.keys(FACTS).map(Number);
+const factsOf = (number) => facts(codeIn(ALL, number));
 
 const at = (location, sequence, position = ATK, controller = 0) => ({
   ...{ controller, location, sequence, position },
@@ -68,7 +78,12 @@ function start({
   };
   const field = placed.map(({ card }) => card);
   const none = { hand: [], deck: [], extra: [], field };
-  const reader = createReader({ setup: { seats: [seat, none] }, factsOf });
+  const dealt = [...Object.values(seat).flat(), ...field];
+  const known = [...dealt.map(({ code }) => code), ...ALL];
+  const reader = createReader({
+    setup: { seats: [seat, none] },
+    ...{ facts, factsOf, codeOf: (number) => codeIn(known, number) },
+  });
   const cards = (list, position) =>
     list.map(({ code }) => ({ code: FACTS[code].code, position }));
   const side = (piles) => ({
@@ -278,6 +293,38 @@ test("a Summon says its kind and what was used for it", () => {
     );
     assert.equal(special.how, how);
   }
+});
+
+test("two cards that hold each other's number are each told as themselves, also one that nobody dealt", () => {
+  const game = withKnight({ extra: [RIDER] });
+  const number = FACTS[RIDER].code;
+  game.lift(at(MZ, 0));
+  const under = { ...at(EXTRA, 0), overlay_sequence: 0 };
+  const events = game.take(
+    [
+      move(KNIGHT, at(MZ, 0), under, XYZ_MATERIAL),
+      game.move(number, at(EXTRA, 0, SET), at(MZ, 5), REASON.special, {
+        ...{ attack: 2500, defense: 2000, level: 0, rank: 4 },
+        overlayCards: [KNIGHT],
+      }),
+      { type: M.SPSUMMONING, code: number, ...at(MZ, 5) },
+      {
+        ...{ type: M.CHAINING, code: number, ...at(MZ, 5) },
+        triggering_controller: 0,
+        description: (BigInt(number) << 20n) | 2n,
+      },
+    ],
+    { do: "xyz-summon" },
+  );
+  assert.equal(only(events, "summon")[0].how, "xyz");
+  assert.equal(game.card("x0").code, RIDER);
+  assert.deepEqual(only(events, "activate")[0].effect, {
+    ...{ code: RIDER, text: 2 },
+  });
+  const made = game.move(FACTS[LAND].code, NOWHERE, at(ST, 0, 5));
+  const [unread] = only(game.take([made]), "unread");
+  assert.equal(game.card("~1").code, LAND);
+  assert.ok(unread.what.includes(LAND));
 });
 
 test("a card is Set, turned over and Flip Summoned", () => {

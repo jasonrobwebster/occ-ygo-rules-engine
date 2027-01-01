@@ -392,6 +392,244 @@ test("Red-Eyes Darkness Metal Dragon is Special Summoned by its own way once in 
   app.close();
 });
 
+// ------------------------------------------------------------- two cards that hold each other's number
+
+const THEOREALIZE = "Theorealize";
+const ACROPOLIS = "Artmage Academic Arcane Arts Acropolis";
+const MEDIUS = "Medius the Pure";
+const asks =
+  (kind) =>
+  ({ question }) =>
+    question.kind === kind;
+const offered = ({ question }) => question.choices.map(({ card }) => card);
+const activate = (app, id, what = "activate") =>
+  app.do("answer", { ids: [move(app.state, what, id)] });
+
+test("Theorealize sends Medius the Pure, shows the opponent's top card and leaves it or puts it at the bottom, also beside the card with its number", async () => {
+  for (const both of [
+    [THEOREALIZE, ACROPOLIS],
+    [ACROPOLIS, THEOREALIZE],
+  ])
+    for (const [id, order] of [
+      ["option:0", 0],
+      ["option:1", FILL.length],
+    ]) {
+      const app = openApp();
+      await app.open({
+        setup: setUp({
+          mine: { hand: [THEOREALIZE], deck: [...both, MEDIUS] },
+          theirs: { deck: ["Raigeki"] },
+        }),
+      });
+      await activate(app, "me hand 0");
+      await until(app, asks("cards"));
+      assert.deepEqual(offered(app.state), ["me deck 2"]);
+      await until(app, asks("options"));
+      assert.equal(places(app.state, "me deck 2")[0], "gy");
+      const shown = app.list
+        .flatMap(({ events }) => events)
+        .filter(({ t }) => t === "reveal");
+      assert.deepEqual(
+        shown.map(({ ids }) => ids),
+        [["you deck 0"]],
+      );
+      const code = codeNamed(THEOREALIZE);
+      assert.deepEqual(
+        app.state.question.choices.map(({ value }) => value.code),
+        [code, code],
+      );
+      await app.do("answer", { ids: [id] });
+      await until(app, isOpen);
+      assert.deepEqual(places(app.state, "you deck 0"), ["deck", 1, 0, order]);
+      assert.equal(places(app.state, "me hand 0")[0], "gy");
+      assert.deepEqual(unread(app), []);
+      app.close();
+    }
+});
+
+test("Artmage Academic Arcane Arts Acropolis goes to the Field Zone and adds the monster that is named, also beside the card with its number", async () => {
+  const app = openApp();
+  await app.open({
+    setup: setUp({
+      mine: {
+        hand: [ACROPOLIS, "Dark Hole", "Vorse Raider"],
+        deck: [THEOREALIZE, MEDIUS, "Artmage Finmel", "Artmage Litera"],
+      },
+    }),
+  });
+  await activate(app, "me hand 0");
+  // Nothing is asked about a zone.
+  assert.ok(isOpen(app.state));
+  assert.equal(places(app.state, "me hand 0")[0], "fz");
+  await activate(app, "me hand 0", "activate-effect");
+  await until(app, asks("cards"));
+  assert.deepEqual(offered(app.state), ["me hand 1"]);
+  await until(app, asks("name"));
+  assert.equal(places(app.state, "me hand 1")[0], "gy");
+  const name = (card) => app.do("answer", { code: codeNamed(card) });
+  for (const card of [THEOREALIZE, MEDIUS])
+    assert.equal((await name(card)).why, "refused");
+  assert.equal((await name("Artmage Litera")).t, "state");
+  await until(app, asks("cards"));
+  assert.deepEqual(offered(app.state), ["me deck 3"]);
+  await until(app, isOpen);
+  assert.equal(places(app.state, "me deck 3")[0], "hand");
+  assert.deepEqual(unread(app), []);
+  app.close();
+});
+
+test("a card that looks for one of the two by its number finds that one", async () => {
+  const app = openApp();
+  await app.open({
+    setup: setUp({
+      mine: {
+        hand: ["Artmage Varnish -Alteration-"],
+        deck: [THEOREALIZE, ACROPOLIS],
+      },
+    }),
+  });
+  await activate(app, "me hand 0");
+  await until(app, asks("cards"));
+  assert.deepEqual(offered(app.state), ["me deck 1"]);
+  await until(app, isOpen);
+  assert.equal(places(app.state, "me deck 1")[0], "fz");
+  assert.equal(cardOf(app.state, "me deck 1").up, true);
+  assert.deepEqual(unread(app), []);
+  app.close();
+});
+
+/** Activates the Prohibition in hand, and names a card. */
+async function prohibit(app, id, name) {
+  await activate(app, id);
+  await until(app, asks("name"));
+  const reply = await app.do("answer", { code: codeNamed(name) });
+  assert.equal(reply.t, "state");
+  await until(app, isOpen);
+}
+const isOffered = ({ question }, id) =>
+  question.moves.some(
+    ({ card, do: what }) => card === id && what === "activate",
+  );
+/** The hash of a card's file in the newest release. */
+function hashNamed(name) {
+  const code = codeNamed(name);
+  const { index } = readJson(`release.${RELEASE}.json`);
+  return readJson(`index/${index[code % 256]}.json`)[code];
+}
+
+test("one of the two may be named while only the other was dealt, and a kept game has both files", async () => {
+  const mine = { hand: ["Prohibition", THEOREALIZE], deck: [MEDIUS] };
+  const app = openApp();
+  await app.open({ setup: setUp({ mine }) });
+  await prohibit(app, "me hand 0", ACROPOLIS);
+  // It is the other one that may not be used.
+  assert.ok(isOffered(app.state, "me hand 1"));
+  const { cards } = app.state.kept.files;
+  for (const name of [THEOREALIZE, ACROPOLIS])
+    assert.equal(cards[codeNamed(name)], hashNamed(name));
+  const again = openApp();
+  await again.open({ kept: app.state.kept });
+  assert.deepEqual(again.state.board, app.state.board);
+  assert.deepEqual(again.state.question, app.state.question);
+  again.close();
+
+  await app.do("undo");
+  await prohibit(app, "me hand 0", THEOREALIZE);
+  assert.ok(!isOffered(app.state, "me hand 1"));
+  app.close();
+});
+
+/**
+ * The two cards' files as they once were, each with its own passcode as its number and the other's script: `cards` has
+ * their hashes by passcode.
+ */
+function oncePlayed() {
+  const files = new Map();
+  const fileNamed = (name) => readJson(`cards/${hashNamed(name)}.json`);
+  const cards = Object.fromEntries(
+    [
+      [THEOREALIZE, ACROPOLIS],
+      [ACROPOLIS, THEOREALIZE],
+    ].map(([name, other]) => {
+      const code = codeNamed(name);
+      const { script } = fileNamed(other);
+      const text = `${JSON.stringify({ ...fileNamed(name), code, script })}\n`;
+      files.set(`cards/${hashOf(text)}.json`, Buffer.from(text));
+      return [code, hashOf(text)];
+    }),
+  );
+  return { cards, load: (name) => files.get(name) ?? read(name) };
+}
+const CROSSED = JSON.parse(
+  readFileSync(new URL("../kept/crossed.json", import.meta.url)),
+);
+
+test("a game that was kept while each of the two had the other's script opens as it was played, and once more", async () => {
+  const { cards, load } = oncePlayed();
+  // Every other file is the one that is here, so that newer scripts leave this test what it is.
+  const { shared } = readJson(`release.${RELEASE}.json`);
+  let kept = { ...CROSSED, files: { shared, cards } };
+  for (let round = 0; round < 2; round += 1) {
+    const app = openApp({ load });
+    await app.open({ kept });
+    assert.deepEqual(
+      app.inbox.filter(({ t }) => t === "error"),
+      [],
+    );
+    ({ kept } = app.state);
+    assert.deepEqual(
+      kept.answers.map(({ sum }) => sum),
+      CROSSED.answers.map(({ sum }) => sum),
+    );
+    for (const [code, hash] of Object.entries(cards))
+      assert.equal(kept.files.cards[code], hash);
+    app.close();
+  }
+});
+
+/** An engine that breaks at the next answer once `breaks` is set, and how many were `started`. */
+function breakable() {
+  const engine = { breaks: false, started: 0 };
+  engine.core = (real) => {
+    engine.started += 1;
+    return new Proxy(real, {
+      get(from, key) {
+        if (key !== "duelSetResponse" || !engine.breaks) return from[key];
+        engine.breaks = false;
+        throw new Error("unreachable");
+      },
+    });
+  };
+  return engine;
+}
+
+test("a kept game's own card stays when a newer one with its number is named, also once the engine has broken", async () => {
+  const { cards, load } = oncePlayed();
+  const { shared } = readJson(`release.${RELEASE}.json`);
+  const code = codeNamed(THEOREALIZE);
+  const engine = breakable();
+  const app = openApp({ load, core: engine.core });
+  await app.open({
+    kept: {
+      ...{ ...CROSSED, answers: [], at: 0 },
+      setup: setUp({ mine: { hand: [THEOREALIZE, "Prohibition"] } }),
+      files: { shared, cards: { [code]: cards[code] } },
+    },
+  });
+  await prohibit(app, "me hand 1", ACROPOLIS);
+  const { files } = app.state.kept;
+  assert.equal(files.cards[code], cards[code]);
+  assert.equal(files.cards[codeNamed(ACROPOLIS)], hashNamed(ACROPOLIS));
+  const before = app.state;
+  engine.breaks = true;
+  await app.do("answer", { ids: ["end"] });
+  assert.equal(engine.started, 2);
+  assert.deepEqual(app.state.board, before.board);
+  assert.deepEqual(app.state.question, before.question);
+  assert.deepEqual(app.state.kept.files, files);
+  app.close();
+});
+
 // ------------------------------------------------------------- hidden cards
 
 test("a listener who sees one seat is told nothing of the other's hidden cards", async () => {
@@ -1234,29 +1472,17 @@ test("a card whose facts can't be read is left out and logged by its number, and
 });
 
 test("an engine that breaks costs the one move, and the game goes on with another", async () => {
-  let breaks = false;
-  let started = 0;
-  const app = openApp({
-    core(engine) {
-      started += 1;
-      return new Proxy(engine, {
-        get(from, key) {
-          if (key !== "duelSetResponse" || !breaks) return from[key];
-          breaks = false;
-          throw new Error("unreachable");
-        },
-      });
-    },
-  });
+  const engine = breakable();
+  const app = openApp({ core: engine.core });
   await app.open({ setup: setUp({ mine: { hand: ["Vorse Raider"] } }) });
   const before = app.state;
   const summon = { ids: [move(before, "normal-summon", "me hand 0")] };
-  breaks = true;
+  engine.breaks = true;
   const [state, error] = await app.all({
     ...{ t: "answer", game: before.game, n: before.n, ...summon },
   });
   assert.equal(error.why, "engine");
-  assert.equal(started, 2);
+  assert.equal(engine.started, 2);
   assert.deepEqual(state.board, before.board);
   assert.deepEqual(state.question, before.question);
   assert.equal(app.list.length, before.groups.length);

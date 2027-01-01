@@ -378,14 +378,25 @@ export function createHost({
 
   // ----------------------------------------------------------- messages
 
+  const dealtIn = (setup) =>
+    setup.seats.flatMap(cardsOf).map(({ code }) => code);
+  /**
+   * A book with a game's cards: the dealt ones first, and then those that a kept game names. Of two files with one number
+   * of the engine's the first is played with, so a card that was only named never takes a dealt one's place.
+   */
+  async function bookWith(setup, kept) {
+    const filled = await bookFor(kept);
+    const named = Object.keys(kept?.files.cards ?? {}).map(Number);
+    await filled.fetch([...dealtIn(setup), ...named]);
+    return filled;
+  }
+
   /** A new engine, with the game as it was last sent. */
   async function renew() {
     trial = null;
     session = null;
     core = null;
-    const again = await bookFor(held);
-    await again.fetch(Object.keys(held.files.cards).map(Number));
-    await start(held.setup, held, again);
+    await start(held.setup, held, await bookWith(held.setup, held));
   }
 
   async function open(ask) {
@@ -393,12 +404,8 @@ export function createHost({
     ({ game } = ask);
     const kept = ask.kept ?? null;
     const setup = ask.setup ?? kept.setup;
-    const codes = setup.seats.flatMap(cardsOf).map(({ code }) => code);
-    const given = await bookFor(kept);
-    await given.fetch(
-      [...codes, ...Object.keys(kept?.files.cards ?? {})].map(Number),
-    );
-    const cant = given.cant(codes);
+    const given = await bookWith(setup, kept);
+    const cant = given.cant(dealtIn(setup));
     if (cant.length > 0) return fail(ask, "cards", { cant });
     sight = createSight(setup);
     await start(setup, kept, given);

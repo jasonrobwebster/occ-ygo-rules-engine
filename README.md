@@ -43,7 +43,7 @@ npm run test:apart    # copies the committed files elsewhere, and does all of th
 | `tools/`                        | Fetching, building, and in `tools/cards/` the card files                          |
 | `example/`                      | A bare page that plays through messages, and how to start it in a sandboxed frame |
 | `release/`                      | The worker and the engine, ready to be served, and what they were made from       |
-| `test/`                         | The engine and browser tests, their decks, a kept game, a release of a few cards  |
+| `test/`                         | The engine and browser tests, their decks, kept games, a release of a few cards   |
 | `dist/`                         | All that is fetched or built. None of it is committed                             |
 
 ## What is served
@@ -55,7 +55,7 @@ npm run test:apart    # copies the committed files elsewhere, and does all of th
 Nothing fetched is ever edited. Change the version and the hashes in `pins.json`, and what [NOTICES.md](NOTICES.md) says of that part. For a wrong hash, `npm run fetch` keeps nothing and prints the one it found. Make `release/` and `test/served/` again, and then run every test above.
 
 - **The scripts have two entries,** which move to a new version together. The second keeps only the `files` that it lists, from a folder of older and newer effects, and a card gets one of them only through an entry by hand.
-- **With newer scripts,** make the card files of all your cards, and read what the tool prints: the cards that can't be played, and those whose script was found by hand or by name. [`tools/cards/FACTS.md`](tools/cards/FACTS.md) says how a script is found.
+- **With newer scripts,** make the card files of all your cards, and read what the tool prints: the cards that can't be played, and those whose script was found by hand or by name, some of them because the script with their number is another card's. [`tools/cards/FACTS.md`](tools/cards/FACTS.md) says how a script is found.
 
 ## Licence
 
