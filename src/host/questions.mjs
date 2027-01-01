@@ -151,7 +151,8 @@ function makes(lists, need, exact) {
  * - `links`: how many links the open chain has;
  * - `acting`: the card whose move this is, `{ id, code }`, or null;
  * - `of`: the effect of that card that the question is inside, in the messages' form, or null;
- * - `yesOf(effect)`: what a yes does when the question has these words of a card's own, as a word of the list, or null.
+ * - `yesOf(effect)`: what a yes does when the question has these words of a card's own, as a word of the list, or null;
+ * - `isTopOrBottom(first, second)`: whether two choices in a card's own words are the top and the bottom of a Deck.
  *
  * Returns
  * - `question`, as it is sent;
@@ -161,7 +162,8 @@ function makes(lists, need, exact) {
  * - `offer`: whether it only offers a card's own effect.
  */
 export function questionOf(prompt, about) {
-  const { find, passcodeOf, facts, factsOf, now, yesOf } = about;
+  const { find, passcodeOf, facts, factsOf, now } = about;
+  const { yesOf, isTopOrBottom } = about;
   const { links, acting, of = null } = about;
   const seat = prompt.player;
   const typeOf = (number) => factsOf(number)?.data.type ?? 0;
@@ -272,13 +274,13 @@ export function questionOf(prompt, about) {
 
   /**
    * `count` of a few values. `code` is the card the question itself names, or the one that asks, and `asks` the engine's
-   * number for the words of a yes-or-no.
+   * number for the words of a yes-or-no. `why` is for a choice between effects.
    */
   const options = (
     as,
     list,
     read,
-    { count = 1, code, card, asks, trigger = false, ...more } = {},
+    { count = 1, code, card, asks, why, trigger = false, ...more } = {},
   ) => {
     const choices = list.map(([id, value]) => ({ id, value }));
     const effect = wordsOf(asks);
@@ -287,7 +289,7 @@ export function questionOf(prompt, about) {
       {
         ...(card === undefined ? {} : { card }),
         // Only a yes-or-no has words of its own, and whether to activate a trigger needs no other.
-        why: trigger ? null : whyYes(effect),
+        why: trigger ? null : (why ?? whyYes(effect)),
         as,
         code: code ?? acting?.code ?? null,
         effect,
@@ -400,12 +402,18 @@ export function questionOf(prompt, about) {
         ([index]) => ({ type: R.SELECT_YESNO, yes: index === 0 }),
         { asks: prompt.description, decline: ["no"] },
       );
-    case M.SELECT_OPTION:
+    case M.SELECT_OPTION: {
+      const effects = prompt.options.map(wordsOf);
+      const isOwn =
+        effects.length === 2 &&
+        effects.every((one) => one !== null && one.code !== 0);
       return options(
         "effect",
-        prompt.options.map((one, index) => [`option:${index}`, wordsOf(one)]),
+        effects.map((one, index) => [`option:${index}`, one]),
         ([index]) => ({ type: R.SELECT_OPTION, index }),
+        isOwn && isTopOrBottom(...effects) ? { why: "top-or-bottom" } : {},
       );
+    }
     case M.SELECT_CARD:
       return cards(prompt.selects, prompt, (indicies) => ({
         type: R.SELECT_CARD,

@@ -54,8 +54,9 @@ export const functionOf = (functions, call) =>
  * Follows `question`, a call right inside the function `within`, with the answer. `own` has the script's functions by
  * name. It gives, each by a key that is the same for the same place under the other answer:
  *
- * - `calls`: `{ call, frame }`, in order. `frame.given` has what a function's own names stand for, as
- *   `{ value, frame }`, with the frame that the value belongs to.
+ * - `calls`: `{ call, frame, values }`, in order. `frame.given` has what a function's own names stand for, as
+ *   `{ value, frame }`, with the frame that the value belongs to. `values` has what was known of each thing that the
+ *   call was given, and undefined for what wasn't.
  * - `sets`: `{ name, value, known, local, frame }`, for each name that is set. `known` is its value, if that is known.
  * - `tests`: each test whose answer isn't known.
  * - `leaves`: what each `return` of the function itself gives, and `ends`, whether its end can be come to without one.
@@ -165,7 +166,7 @@ export function follow(within, question, answer, own) {
     }
     // Two calls in a row may begin at one place, but don't end at one.
     const key = `${frame.path}${node.from}-${node.to}`;
-    keep(calls, key, { call: node, frame });
+    keep(calls, key, { call: node, frame, values });
     if (method === "ForEach" && frame.depth < DEEPEST) {
       // It is given something to do, not something to look with.
       const [done] = list;

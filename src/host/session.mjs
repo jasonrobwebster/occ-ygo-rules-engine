@@ -10,6 +10,7 @@ import {
 import { HINT, LOCATION as L, MESSAGE as M } from "../engine/numbers.mjs";
 import { effectOf, isUp, poseOf } from "../events/numbers.mjs";
 import { cardsOf } from "../messages/setup.mjs";
+import { endsOf } from "../scripts/ends.mjs";
 import { yesesOf } from "../scripts/yes.mjs";
 import { Missing } from "./book.mjs";
 import { isSameZone, placeOf } from "./places.mjs";
@@ -77,7 +78,7 @@ const withOwn = (board, own) =>
       };
 
 /** A duel from its start, played one answer at a time, with no memory of how it got here. */
-function openLine({ setup, book, duel, createReader, passcodeOf, yesOf }) {
+function openLine({ setup, book, duel, createReader, passcodeOf, words }) {
   const { facts, factsOf } = book;
   const reader = createReader({ setup, facts, factsOf, codeOf: passcodeOf });
   /** `board` is the one that a kept game has sums of, so the tokens' own numbers in `own` stay beside it. */
@@ -162,7 +163,7 @@ function openLine({ setup, book, duel, createReader, passcodeOf, yesOf }) {
       links: line.board.chain.length,
       acting,
       of,
-      yesOf,
+      ...words,
     });
     book.check();
     return asked;
@@ -250,22 +251,32 @@ export async function openSession({
     told.add(words);
     log(words);
   };
-  /** What a yes does, by a card's number and then by the place of the question's words. Each script is read once. */
-  const yeses = new Map();
-  const yesOf = ({ code, text }) => {
-    if (!yeses.has(code)) {
-      const found = book.scriptOf(code);
-      // It may come later, and a question doesn't wait for it.
-      if (found === null) return null;
-      try {
-        yeses.set(code, yesesOf(found.code, found.script));
-      } catch {
-        // The error is dropped, since it could quote the script.
-        yeses.set(code, new Map());
-        sayOnce(`What a yes does can't be read in card ${code}'s script`);
+  /** What `read` gives for a card's script, by the card's number. Each script is read once, and `none` is for no answer. */
+  const readingOf = (read, none, what) => {
+    const readings = new Map();
+    return (code) => {
+      if (!readings.has(code)) {
+        const found = book.scriptOf(code);
+        // It may come later, and a question doesn't wait for it.
+        if (found === null) return none;
+        try {
+          readings.set(code, read(found.code, found.script));
+        } catch {
+          // The error is dropped, since it could quote the script.
+          readings.set(code, none);
+          sayOnce(`${what} can't be read in card ${code}'s script`);
+        }
       }
-    }
-    return yeses.get(code).get(text) ?? null;
+      return readings.get(code);
+    };
+  };
+  const yesesIn = readingOf(yesesOf, new Map(), "What a yes does");
+  const endsIn = readingOf(endsOf, new Set(), "Where a choice puts a card");
+  const words = {
+    yesOf: ({ code, text }) => yesesIn(code).get(text) ?? null,
+    isTopOrBottom: (first, second) =>
+      first.code === second.code &&
+      endsIn(first.code).has(`${first.text},${second.text}`),
   };
   /**
    * One unplayed duel is kept ready, or on its way there, since opening one is most of what going back or looking ahead
@@ -339,7 +350,7 @@ export async function openSession({
     line = null;
     const duel = newDuel();
     try {
-      line = openLine({ setup, book, duel, createReader, passcodeOf, yesOf });
+      line = openLine({ setup, book, duel, createReader, passcodeOf, words });
     } catch (error) {
       closeDuel(duel);
       throw error;

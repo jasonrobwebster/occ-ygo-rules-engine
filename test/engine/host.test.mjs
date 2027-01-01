@@ -438,6 +438,7 @@ test("Theorealize sends Medius the Pure, shows the opponent's top card and leave
         app.state.question.choices.map(({ value }) => value.code),
         [code, code],
       );
+      assert.equal(app.state.question.why, "top-or-bottom");
       await app.do("answer", { ids: [id] });
       await until(app, isOpen);
       assert.deepEqual(places(app.state, "you deck 0"), ["deck", 1, 0, order]);
@@ -445,6 +446,46 @@ test("Theorealize sends Medius the Pure, shows the opponent's top card and leave
       assert.deepEqual(unread(app), []);
       app.close();
     }
+});
+
+test("Time Dimension Hole shows the top card of its own player's Deck, and leaves it there or puts it at the bottom", async () => {
+  for (const [id, isLast] of [
+    ["option:0", false],
+    ["option:1", true],
+  ]) {
+    // With this seed the card on top after the shuffle is a Spell, which can't be Summoned.
+    const mine = { deck: Array(40).fill("Dark Hole") };
+    const setup = setUp({ mine, seed: "2" });
+    const hole = {
+      ...{ id: "me st 0", code: codeNamed("Time Dimension Hole") },
+      ...{ zone: "st", slot: 0, up: false, pose: null },
+    };
+    setup.seats[0].field = [hole];
+    const app = openApp();
+    await app.open({ setup });
+    await activate(app, hole.id);
+    await until(app, asks("options"));
+    const { question } = app.state;
+    assert.deepEqual(
+      [question.as, question.why, question.choices.length],
+      ["effect", "top-or-bottom", 2],
+    );
+    const newest = app.list.at(-1).events.at(-1);
+    assert.equal(newest.t, "reveal");
+    const [shown] = newest.ids;
+    assert.equal(newest.ids.length, 1);
+    const { code } = cardOf(app.state, shown);
+    assert.equal(code, codeNamed("Dark Hole"));
+    assert.deepEqual(places(app.state, shown), ["deck", 0, 0, 0]);
+    await app.do("answer", { ids: [id] });
+    const last = setup.seats[0].deck.length - 1;
+    assert.deepEqual(places(app.state, shown), [
+      ...["deck", 0, 0],
+      isLast ? last : 0,
+    ]);
+    assert.deepEqual(unread(app), []);
+    app.close();
+  }
 });
 
 test("Artmage Academic Arcane Arts Acropolis goes to the Field Zone and adds the monster that is named, also beside the card with its number", async () => {

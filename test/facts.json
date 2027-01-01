@@ -2878,6 +2878,25 @@
       "tokens": []
     },
     {
+      "numbers": [90615639],
+      "name": "Time Dimension Hole",
+      "kind": "trap",
+      "property": "normal",
+      "types": [],
+      "attribute": null,
+      "race": null,
+      "level": null,
+      "atk": null,
+      "def": null,
+      "scale": null,
+      "arrows": [],
+      "archetypes": ["Hole"],
+      "effect": true,
+      "special": false,
+      "treated": { "name": null, "numbers": [], "as": [], "not": [] },
+      "tokens": []
+    },
+    {
       "numbers": [91336701, 100308040],
       "name": "Day-Breaker the Shining Magical Warrior",
       "kind": "monster",

@@ -302,7 +302,7 @@ After `hung`, `differs` or `engine`, a `state` of the last good board follows wh
 
 ## Questions
 
-All have `kind`, `seat` (who is asked), `card` (whose effect or move it is, or null) and `why`: what the choices are picked for or, for a yes-or-no, what Yes does, or null. An answer is the `id`s of the choices.
+All have `kind`, `seat` (who is asked), `card` (whose effect or move it is, or null) and `why`: what the choices are picked for, what Yes does for a yes-or-no, what the two are for one choice between effects, or null. An answer is the `id`s of the choices.
 
 | `kind`    | Also has                                                                                                                              | An answer is                                       |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
@@ -326,6 +326,7 @@ All have `kind`, `seat` (who is asked), `card` (whose effect or move it is, or n
   - `gain-atk` (a given number, on a monster that who is asked controls), `change-atk` (ATK in any other way), `change-atk-def` (both) and `level`.
   - `replace-destruction`, to do something else in place of a destruction, in a card's own words or in the engine's. `activate-now`, only for the engine's own words: to use an effect of the card as the card itself is activated.
 - **It is null whenever what Yes does isn't sure, or No does something too:** when Yes does two kinds of thing, has a cost or limits what a player may do, when it isn't told whose card or LP it is or where a card comes from, when the script asks in a way that isn't read, and when `trigger` is true.
+- **The `why` of an `options` question with `as: "effect"`** is `top-or-bottom` or null. `top-or-bottom` means that there are two choices, that the first puts a card on the top of a Deck or leaves it there, and that the second puts it at the bottom. It is never the other way round, and no other question has it. It too is read from the card's script, and is null whenever that isn't sure. Which card it is isn't said: a `reveal` right before may have told it.
 - **A move** is `{ id, do, card, effect }`. `do` is `normal-summon`, `tribute-summon`, `flip-summon`, `special-summon`, `synchro-summon`, `xyz-summon`, `link-summon`, `pendulum-summon`, `set`, `change-position`, `activate`, `activate-effect` or `attack`. A `pendulum-summon` names the Scale's card.
 - **An `effect`** is null or `{ code, text }`: a card's passcode and the place of the words in that card's own list, counted from 0. With the `code` 0, `text` is a number in the engine's own list of words, which EDOPro's programs call the system strings: "add to hand", say. The program has no words for either, and the app finds them.
 - **`trigger`** is true when the engine asks about triggers: several of them in a `respond`, or a single one in a `yes-no`, which names the card and not its effect. Anything else that can be activated is a response. It is false for every other `as`.

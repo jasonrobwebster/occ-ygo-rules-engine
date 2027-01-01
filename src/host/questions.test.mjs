@@ -19,7 +19,7 @@ const ask = (prompt, about = {}) =>
       passcodeOf: (number) => number,
       ...{ facts: () => null, factsOf: () => null },
       now: () => ({ level: 4, position: 1 }),
-      yesOf: () => null,
+      ...{ yesOf: () => null, isTopOrBottom: () => false },
       ...{ hint: null, links: 0, acting: null, ...about },
     },
   );
@@ -126,6 +126,25 @@ test("a yes-or-no says what Yes does, in the card's own words or the engine's, a
       assert.equal(question.why, why, `${shown(prompt)}`);
       assert.ok(why === null || WHYS.includes(why), why);
     }
+});
+
+test("a choice between two of a card's own words is between the top and the bottom where its script says so", () => {
+  const own = (text, code = 7n) => (code << 20n) | BigInt(text);
+  const isTopOrBottom = (first, second) =>
+    first.code === 7 && first.text === 2 && second.text === 3;
+  for (const [options, why] of [
+    [[own(2), own(3)], "top-or-bottom"],
+    [[own(3), own(2)], null],
+    [[own(2), own(3), own(4)], null],
+    [[own(2)], null],
+    [[own(2), 1190n], null],
+    [[0n, own(3)], null],
+  ]) {
+    const prompt = { type: M.SELECT_OPTION, options };
+    const { question } = ask(prompt, { isTopOrBottom });
+    assert.equal(question.why, why, `${shown(prompt)}`);
+    assert.ok(why === null || WHYS.includes(why), why);
+  }
 });
 
 test("an order is given back as each card's place in it", () => {

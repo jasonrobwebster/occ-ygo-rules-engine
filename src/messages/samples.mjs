@@ -102,6 +102,13 @@ export const options = Object.fromEntries(
       ...{ trigger: as === "yes-no", of: as === "yes-no" ? null : effect },
       effect: as === "yes-no" ? { code: 0, text: 221 } : null,
       ...{ choices: [{ id: "option:0", value }], count: 1 },
+      ...(as === "effect" && {
+        why: "top-or-bottom",
+        choices: [1, 2].map((text, index) => ({
+          id: `option:${index}`,
+          value: { ...effect, text },
+        })),
+      }),
     },
   ]),
 );

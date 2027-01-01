@@ -73,7 +73,7 @@ export const REASONS = [
   ...["discard", "material", "summon", "return"],
 ];
 /**
- * What a question picks for, or what a yes does. This list may grow with no new VERSION: an app takes a word it doesn't
+ * What a question picks for, what a yes does, or what a choice is between. This list may grow with no new VERSION: an app takes a word it doesn't
  * know as null.
  */
 export const WHYS = [
@@ -85,6 +85,8 @@ export const WHYS = [
   ...["normal-summon", "fusion-summon", "position", "attach", "place"],
   ...["damage", "gain-lp", "gain-atk", "change-atk", "change-atk-def"],
   ...["level", "control", "counter"],
+  // Only for a choice between two effects.
+  "top-or-bottom",
 ];
 /** The values of a position question. */
 export const POSITIONS = ["atk", "atk-down", "def", "def-down"];

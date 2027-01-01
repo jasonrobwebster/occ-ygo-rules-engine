@@ -239,6 +239,9 @@ const QUIET_TOO = [
   /^type$/,
   /^:(?:Clone|Remove|Split|Includes|Equal|RegisterFlagEffect|CreateEffectRelation|CheckUniqueOnField)$/,
 ];
+/** Whether a call, by its name, is known to do nothing to the game. */
+export const isHarmless = (name) => isQuiet(name, [QUIET, QUIET_TOO]);
+
 /** What is only said of an effect. It is harmless on one that is made after the question. */
 const SETTER =
   /^:Set(?:Type|Code|Range|Property|Reset|Value|Description|Target|TargetRange|Condition|Operation|Cost|Category|CountLimit|HintTiming|OwnerPlayer|AbsoluteRange|Label|LabelObject)$/;
@@ -446,7 +449,7 @@ const FOUGHT =
   /^(?:Duel\.Get(?:Attacker|AttackTarget|BattleMonster|FieldCard)|:GetBattleTarget|:GetEquipTarget)$/;
 
 /** A call by its name, with what it is asked of. `Card.IsX(c)` is `c:IsX()`, and what a call gave is called as `name()`. */
-function called({ of, method, list }) {
+export function called({ of, method, list }) {
   if (method !== null) return { name: `:${method}`, on: of, list };
   if (of.kind === "call")
     return { name: `${called(of).name}()`, on: null, list };
@@ -498,7 +501,7 @@ function isGrown(name, body) {
 }
 
 /** What is asked of the expressions of one question's function. */
-function askingOf(question, own) {
+export function askingOf(question, own) {
   /** Goes from a name to what it stands for, `go` being asked of each value. Undefined is that it isn't told. */
   const through = (name, { frame, before, steps }, go) => {
     if (steps === 0 || isGrown(name, frame.body)) return undefined;
@@ -613,7 +616,7 @@ function askingOf(question, own) {
   };
 }
 
-const mentions = (text, names) =>
+export const mentions = (text, names) =>
   names.size > 0 &&
   (text.match(/(?<![.:\w])[A-Za-z_]\w*/g) ?? []).some((one) => names.has(one));
 
@@ -621,7 +624,7 @@ const mentions = (text, names) =>
  * The names that are something else after a yes than after a no. What both answers come to may do another thing for each
  * of them.
  */
-function changedBy(yes, no, question) {
+export function changedBy(yes, no, question) {
   const changed = new Set();
   const isIn = ({ from, to }) => from <= question.from && question.to <= to;
   for (const [mine, others] of [
@@ -663,7 +666,7 @@ function followed(question, { functions, own }) {
     mentions(node.text, changed) ||
     (node.from <= question.from && question.to <= node.to);
   const isKnown = ({ call }) =>
-    call === question || isQuiet(called(call).name, [QUIET, QUIET_TOO]);
+    call === question || isHarmless(called(call).name);
   if (both.some((one) => !isKnown(one) && depends(one.call))) return null;
   if ([...yes.tests].some(([key, test]) => no.tests.has(key) && depends(test)))
     return null;
@@ -757,7 +760,7 @@ function wordOf(calls, sets, asking) {
       )
     )
       later.push({ name, card: on ?? list[0], at: at(one) });
-    else if (!isQuiet(name, [QUIET, QUIET_TOO])) return none;
+    else if (!isHarmless(name)) return none;
   }
   const lasting = put.map((one) => ({
     ...one,
@@ -877,8 +880,11 @@ function changeOf(lasting, asking) {
   return isGain ? "gain-atk" : "change-atk";
 }
 
-/** The script as a tree, with its own functions by name, or null when it can't be read as one. */
-function readTree(text) {
+/**
+ * The script as a tree, with its own functions by name, or null when it can't be read as one. `questions` has each call
+ * of `asks`, by where it begins.
+ */
+export function readTree(text, asks = ASKS) {
   let tree;
   try {
     tree = treeOf(text);
@@ -896,7 +902,7 @@ function readTree(text) {
           if (value?.kind === "function")
             own.set(name, own.has(name) ? null : value);
         });
-      if (node.kind === "call" && ASKS.includes(node.of?.name))
+      if (node.kind === "call" && asks.includes(node.of?.name))
         questions.set(node.from, node);
     });
   look(tree.body);

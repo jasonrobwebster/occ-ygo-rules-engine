@@ -193,7 +193,7 @@ const [SPELL, OTHER] = [801, 802];
 const NUMBERS = { [SCALE_ART]: SCALE, [SPELL]: OTHER, [OTHER]: SPELL };
 
 /** `texts` has the scripts of the cards that have one, by number. `more` are cards that are there beside the board's. */
-async function openGame(core = falseCore(), texts = {}, more = []) {
+async function openGame(core = falseCore(), texts = {}, more = [], log) {
   const files = {
     card: async (code) => ({
       hash: `${code}`,
@@ -210,7 +210,7 @@ async function openGame(core = falseCore(), texts = {}, more = []) {
   const scripts = { "constant.lua": "", "utility.lua": "" };
   const book = createBook({ files, scripts, shared: "shared" });
   await book.fetch([...HAND.map(({ code }) => code), SCALE, ...more]);
-  return openSession({ core, book, setup, createReader: stillReader });
+  return openSession({ core, book, setup, createReader: stillReader, log });
 }
 /** All of what is done in parts, and what it came to. */
 async function whole(work) {
@@ -307,6 +307,40 @@ end`;
     assert.deepEqual([question.as, question.why], ["yes-no", why]);
   }
   assert.equal(reads, 1);
+});
+
+test("a choice between the top and the bottom is read in the card's script, and one that can't be read costs only its word", async () => {
+  const words = (text) => (BigInt(HANDTRAP) << 20n) | BigInt(text);
+  const asked = {
+    ...{ type: M.SELECT_OPTION, player: 0 },
+    options: [words(2), words(3)],
+  };
+  const script = `function s.op(e,tp)
+	local op=Duel.SelectOption(tp,aux.Stringid(id,2),aux.Stringid(id,3))
+	Duel.SendtoDeck(e:GetHandler(),nil,op,REASON_EFFECT)
+end`;
+  const broken = {
+    replace() {
+      throw new Error("words of a script");
+    },
+  };
+  for (const [text, why] of [
+    [script, "top-or-bottom"],
+    [broken, null],
+    [undefined, null],
+  ]) {
+    const said = [];
+    const core = falseCore({ "place zone": [asked] });
+    const game = await openGame(core, { [HANDTRAP]: text }, [], (words) =>
+      said.push(words),
+    );
+    for (const id of ["activate:0", "zone:0:8:0"]) await game.do(answer(id));
+    const { question } = game.view();
+    assert.deepEqual([question.as, question.why], ["effect", why]);
+    assert.equal(question.choices.length, 2);
+    assert.equal(said.length, text === broken ? 1 : 0);
+    assert.ok(!said.join().includes("words of a script"));
+  }
 });
 
 test("looking ahead gives the choices of the question that follows, cards in piles too", async () => {
